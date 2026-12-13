@@ -652,11 +652,17 @@ function shouldEscalateToPro_(extracted) {
 }
 
 function callGeminiVision_(apiKey, model, imageBase64, mimeType) {
-  const url =
-    'https://generativelanguage.googleapis.com/v1beta/models/' +
-    encodeURIComponent(model) +
-    ':generateContent?key=' +
-    encodeURIComponent(apiKey);
+  // Automatically route Vertex AI Express keys ("AQ....") vs Google AI Studio keys ("AIza...")
+  const isVertexExpressKey = String(apiKey || '').trim().indexOf('AQ.') === 0;
+  const url = isVertexExpressKey
+    ? 'https://aiplatform.googleapis.com/v1/publishers/google/models/' +
+      encodeURIComponent(model) +
+      ':generateContent?key=' +
+      encodeURIComponent(apiKey)
+    : 'https://generativelanguage.googleapis.com/v1beta/models/' +
+      encodeURIComponent(model) +
+      ':generateContent?key=' +
+      encodeURIComponent(apiKey);
 
   const prompt = [
     'You are reading a photo of a handwritten Eclaro Academy Senior High School Reservation Form (Philippines).',
@@ -678,11 +684,12 @@ function callGeminiVision_(apiKey, model, imageBase64, mimeType) {
   const requestBody = {
     contents: [
       {
+        role: 'user',
         parts: [
           { text: prompt },
           {
-            inline_data: {
-              mime_type: mimeType,
+            inlineData: {
+              mimeType: mimeType,
               data: imageBase64,
             },
           },
