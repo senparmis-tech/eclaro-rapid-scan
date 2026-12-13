@@ -9,6 +9,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
 import { File } from 'expo-file-system';
 import { extractFormWithAI, syncRecordsBatch } from './src/services/api';
 import {
@@ -518,25 +519,75 @@ function MainApp() {
         )}
       </View>
 
-      {/* Bottom Tab Bar */}
+      {/* Modern Icon Bottom Navigation Bar */}
       <View style={styles.tabBar}>
         {(
           [
-            { key: 'scan', label: 'Scan' },
-            { key: 'verify', label: `Verify (${readyScans.length})` },
-            { key: 'manual', label: 'Manual' },
-            { key: 'queue', label: `Queue (${pendingSyncRecords.length})` },
-            { key: 'settings', label: 'Settings' },
-          ] as { key: TabKey; label: string }[]
+            { key: 'scan', label: 'Scan', icon: 'scan-outline', activeIcon: 'scan', badge: 0 },
+            {
+              key: 'verify',
+              label: 'Verify',
+              icon: 'checkmark-done-circle-outline',
+              activeIcon: 'checkmark-done-circle',
+              badge: readyScans.length,
+            },
+            {
+              key: 'manual',
+              label: 'Manual',
+              icon: 'create-outline',
+              activeIcon: 'create',
+              badge: 0,
+            },
+            {
+              key: 'queue',
+              label: 'Queue',
+              icon: 'layers-outline',
+              activeIcon: 'layers',
+              badge: pendingSyncRecords.length,
+            },
+            {
+              key: 'settings',
+              label: 'Settings',
+              icon: 'settings-outline',
+              activeIcon: 'settings',
+              badge: 0,
+            },
+          ] as Array<{
+            key: TabKey;
+            label: string;
+            icon: keyof typeof Ionicons.glyphMap;
+            activeIcon: keyof typeof Ionicons.glyphMap;
+            badge: number;
+          }>
         ).map((t) => {
           const active = activeTab === t.key;
           return (
             <TouchableOpacity
               key={t.key}
-              style={[styles.tabItem, active && styles.tabItemActive]}
+              activeOpacity={0.75}
+              style={styles.tabItem}
               onPress={() => setActiveTab(t.key)}
             >
-              <Text style={[styles.tabLabel, active && styles.tabLabelActive]}>{t.label}</Text>
+              <View style={[styles.tabIconWrap, active && styles.tabIconWrapActive]}>
+                <Ionicons
+                  name={active ? t.activeIcon : t.icon}
+                  size={21}
+                  color={active ? '#1d4ed8' : '#64748b'}
+                />
+                {t.badge > 0 && (
+                  <View
+                    style={[
+                      styles.tabBadge,
+                      t.key === 'verify' ? styles.tabBadgeGreen : styles.tabBadgeAmber,
+                    ]}
+                  >
+                    <Text style={styles.tabBadgeText}>{t.badge > 99 ? '99+' : t.badge}</Text>
+                  </View>
+                )}
+              </View>
+              <Text style={[styles.tabLabel, active && styles.tabLabelActive]} numberOfLines={1}>
+                {t.label}
+              </Text>
             </TouchableOpacity>
           );
         })}
@@ -584,16 +635,41 @@ const styles = StyleSheet.create({
     backgroundColor: '#ffffff',
     borderTopWidth: 1,
     borderColor: '#e2e8f0',
+    paddingTop: 6,
+    paddingBottom: 6,
+    paddingHorizontal: 4,
+    elevation: 10,
   },
   tabItem: {
     flex: 1,
-    paddingVertical: 12,
     alignItems: 'center',
     justifyContent: 'center',
-    borderTopWidth: 2,
-    borderTopColor: 'transparent',
+    gap: 2,
+    minHeight: 54,
   },
-  tabItemActive: { borderTopColor: '#1d4ed8' },
+  tabIconWrap: {
+    position: 'relative',
+    paddingHorizontal: 14,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  tabIconWrapActive: {
+    backgroundColor: '#dbeafe',
+  },
+  tabBadge: {
+    position: 'absolute',
+    top: -2,
+    right: 4,
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
+    paddingHorizontal: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tabBadgeGreen: { backgroundColor: '#16a34a' },
+  tabBadgeAmber: { backgroundColor: '#d97706' },
+  tabBadgeText: { color: '#ffffff', fontSize: 10, fontWeight: '800' },
   tabLabel: { fontSize: 11, fontWeight: '600', color: '#64748b' },
   tabLabelActive: { color: '#1d4ed8', fontWeight: '800' },
 });

@@ -419,49 +419,59 @@ export function QueueScreen({
                     />
                   </View>
 
-                  <View style={styles.twoCol}>
-                    <View style={styles.flex1}>
-                      <Text style={styles.editLabel}>Last Name *</Text>
-                      <TextInput
-                        style={styles.editInput}
-                        autoCapitalize="characters"
-                        value={editForm.lastName}
-                        onChangeText={(v) => updateEditField('lastName', v.toUpperCase())}
-                      />
-                    </View>
-                    <View style={styles.flex1}>
-                      <Text style={styles.editLabel}>First Name *</Text>
-                      <TextInput
-                        style={styles.editInput}
-                        autoCapitalize="characters"
-                        value={editForm.firstName}
-                        onChangeText={(v) => updateEditField('firstName', v.toUpperCase())}
-                      />
-                    </View>
+                  <View>
+                    <Text style={styles.editLabel}>Last Name *</Text>
+                    <TextInput
+                      style={styles.editInput}
+                      autoCapitalize="characters"
+                      multiline
+                      scrollEnabled={false}
+                      value={editForm.lastName}
+                      onChangeText={(v) =>
+                        updateEditField('lastName', v.replace(/\n/g, ' ').toUpperCase())
+                      }
+                    />
                   </View>
 
-                  <View style={styles.twoCol}>
-                    <View style={styles.flex1}>
-                      <Text style={styles.editLabel}>Middle Name</Text>
-                      <TextInput
-                        style={styles.editInput}
-                        autoCapitalize="characters"
-                        value={editForm.middleName}
-                        onChangeText={(v) => updateEditField('middleName', v.toUpperCase())}
-                      />
-                    </View>
-                    <View style={styles.flex1}>
-                      <Text style={styles.editLabel}>LRN (12 digits)</Text>
-                      <TextInput
-                        style={[styles.editInput, styles.mono]}
-                        keyboardType="number-pad"
-                        maxLength={12}
-                        value={editForm.lrn}
-                        onChangeText={(v) =>
-                          updateEditField('lrn', v.replace(/\D/g, '').slice(0, 12))
-                        }
-                      />
-                    </View>
+                  <View>
+                    <Text style={styles.editLabel}>First Name *</Text>
+                    <TextInput
+                      style={styles.editInput}
+                      autoCapitalize="characters"
+                      multiline
+                      scrollEnabled={false}
+                      value={editForm.firstName}
+                      onChangeText={(v) =>
+                        updateEditField('firstName', v.replace(/\n/g, ' ').toUpperCase())
+                      }
+                    />
+                  </View>
+
+                  <View>
+                    <Text style={styles.editLabel}>Middle Name / M.I.</Text>
+                    <TextInput
+                      style={styles.editInput}
+                      autoCapitalize="characters"
+                      multiline
+                      scrollEnabled={false}
+                      value={editForm.middleName}
+                      onChangeText={(v) =>
+                        updateEditField('middleName', v.replace(/\n/g, ' ').toUpperCase())
+                      }
+                    />
+                  </View>
+
+                  <View>
+                    <Text style={styles.editLabel}>LRN (12 digits)</Text>
+                    <TextInput
+                      style={[styles.editInput, styles.mono]}
+                      keyboardType="number-pad"
+                      maxLength={12}
+                      value={editForm.lrn}
+                      onChangeText={(v) =>
+                        updateEditField('lrn', v.replace(/\D/g, '').slice(0, 12))
+                      }
+                    />
                   </View>
 
                   <View style={styles.twoCol}>
@@ -604,34 +614,41 @@ export function QueueScreen({
                     />
                   </View>
 
-                  <View style={styles.twoCol}>
-                    <View style={styles.flex1}>
-                      <Text style={styles.editLabel}>Grade / Section</Text>
-                      <TextInput
-                        style={styles.editInput}
-                        autoCapitalize="characters"
-                        value={editForm.gradeSection}
-                        onChangeText={(v) => updateEditField('gradeSection', v.toUpperCase())}
-                      />
+                  <View>
+                    <Text style={styles.editLabel}>Grade / Section</Text>
+                    <TextInput
+                      style={styles.editInput}
+                      autoCapitalize="characters"
+                      multiline
+                      scrollEnabled={false}
+                      value={editForm.gradeSection}
+                      onChangeText={(v) =>
+                        updateEditField('gradeSection', v.replace(/\n/g, ' ').toUpperCase())
+                      }
+                    />
+                  </View>
+
+                  <View>
+                    <View style={styles.rowBetween}>
+                      <Text style={styles.editLabel}>Name of Adviser</Text>
+                      {recentAdvisers.length > 0 && (
+                        <TouchableOpacity
+                          onPress={() => updateEditField('adviserName', recentAdvisers[0])}
+                        >
+                          <Text style={styles.shortcut}>⚡ Recent</Text>
+                        </TouchableOpacity>
+                      )}
                     </View>
-                    <View style={styles.flex1}>
-                      <View style={styles.rowBetween}>
-                        <Text style={styles.editLabel}>Adviser</Text>
-                        {recentAdvisers.length > 0 && (
-                          <TouchableOpacity
-                            onPress={() => updateEditField('adviserName', recentAdvisers[0])}
-                          >
-                            <Text style={styles.shortcut}>⚡ Recent</Text>
-                          </TouchableOpacity>
-                        )}
-                      </View>
-                      <TextInput
-                        style={styles.editInput}
-                        autoCapitalize="characters"
-                        value={editForm.adviserName}
-                        onChangeText={(v) => updateEditField('adviserName', v.toUpperCase())}
-                      />
-                    </View>
+                    <TextInput
+                      style={styles.editInput}
+                      autoCapitalize="characters"
+                      multiline
+                      scrollEnabled={false}
+                      value={editForm.adviserName}
+                      onChangeText={(v) =>
+                        updateEditField('adviserName', v.replace(/\n/g, ' ').toUpperCase())
+                      }
+                    />
                   </View>
                 </ScrollView>
 
@@ -788,11 +805,14 @@ const styles = StyleSheet.create({
     backgroundColor: '#f8fafc',
     borderWidth: 1,
     borderColor: '#cbd5e1',
-    borderRadius: 9,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    fontSize: 13,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    minHeight: 44,
+    fontSize: 15,
+    lineHeight: 20,
     color: '#0f172a',
+    textAlignVertical: 'center',
   },
   chipRow: { flexDirection: 'row', gap: 4 },
   chip: {

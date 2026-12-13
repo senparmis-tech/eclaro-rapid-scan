@@ -106,7 +106,7 @@ export function ManualScreen({
         <View style={styles.card}>
           <Text style={styles.title}>Offline Turbo Manual Entry</Text>
           <Text style={styles.subtitle}>
-            100% offline fallback. Locked School/Section/Adviser stays filled after each student.
+            Full-width auto-wrapping inputs — works 100% offline.
           </Text>
 
           <View style={styles.rowBetween}>
@@ -116,58 +116,67 @@ export function ManualScreen({
               onValueChange={(v) => updateField('consentChecked', v)}
             />
           </View>
+        </View>
 
-          <View style={styles.twoCol}>
-            <View style={styles.flex1}>
-              <Text style={styles.label}>Last Name *</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="DELA CRUZ"
-                autoCapitalize="characters"
-                value={form.lastName}
-                onChangeText={(v) => updateField('lastName', v.toUpperCase())}
-              />
-            </View>
-            <View style={styles.flex1}>
-              <Text style={styles.label}>First Name *</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="JUAN"
-                autoCapitalize="characters"
-                value={form.firstName}
-                onChangeText={(v) => updateField('firstName', v.toUpperCase())}
-              />
-            </View>
+        {/* Student Identity */}
+        <View style={styles.card}>
+          <Text style={styles.sectionHeader}>Student Identity</Text>
+
+          <View>
+            <Text style={styles.label}>Last Name *</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="DELA CRUZ"
+              autoCapitalize="characters"
+              multiline
+              scrollEnabled={false}
+              value={form.lastName}
+              onChangeText={(v) => updateField('lastName', v.replace(/\n/g, ' ').toUpperCase())}
+            />
           </View>
 
-          <View style={styles.twoCol}>
-            <View style={styles.flex1}>
-              <Text style={styles.label}>Middle Name / M.I.</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="REYES"
-                autoCapitalize="characters"
-                value={form.middleName}
-                onChangeText={(v) => updateField('middleName', v.toUpperCase())}
-              />
-            </View>
-            <View style={styles.flex1}>
-              <View style={styles.rowBetween}>
-                <Text style={styles.label}>LRN (12 digits)</Text>
-                <Text style={styles.monoCounter}>{form.lrn.length}/12</Text>
-              </View>
-              <TextInput
-                style={[styles.input, styles.mono]}
-                placeholder="136515090123"
-                keyboardType="number-pad"
-                maxLength={12}
-                value={form.lrn}
-                onChangeText={(v) => updateField('lrn', v.replace(/\D/g, '').slice(0, 12))}
-              />
-            </View>
+          <View>
+            <Text style={styles.label}>First Name *</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="JUAN MIGUEL"
+              autoCapitalize="characters"
+              multiline
+              scrollEnabled={false}
+              value={form.firstName}
+              onChangeText={(v) => updateField('firstName', v.replace(/\n/g, ' ').toUpperCase())}
+            />
           </View>
 
-          <View style={styles.twoCol}>
+          <View>
+            <Text style={styles.label}>Middle Name / M.I.</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="REYES"
+              autoCapitalize="characters"
+              multiline
+              scrollEnabled={false}
+              value={form.middleName}
+              onChangeText={(v) => updateField('middleName', v.replace(/\n/g, ' ').toUpperCase())}
+            />
+          </View>
+
+          <View>
+            <View style={styles.rowBetween}>
+              <Text style={styles.label}>LRN (12 digits)</Text>
+              <Text style={styles.monoCounter}>{form.lrn.length}/12</Text>
+            </View>
+            <TextInput
+              style={[styles.input, styles.mono]}
+              placeholder="136515090123"
+              keyboardType="number-pad"
+              maxLength={12}
+              value={form.lrn}
+              onChangeText={(v) => updateField('lrn', v.replace(/\D/g, '').slice(0, 12))}
+            />
+          </View>
+
+          <View style={styles.ageSexRow}>
             <View style={styles.flex1}>
               <Text style={styles.label}>Age (1-Tap)</Text>
               <View style={styles.chipRow}>
@@ -183,8 +192,17 @@ export function ManualScreen({
                     </TouchableOpacity>
                   );
                 })}
+                <TextInput
+                  style={[styles.input, styles.ageInput]}
+                  keyboardType="number-pad"
+                  maxLength={2}
+                  placeholder=".."
+                  value={form.age}
+                  onChangeText={(v) => updateField('age', v.replace(/\D/g, '').slice(0, 2))}
+                />
               </View>
             </View>
+
             <View>
               <Text style={styles.label}>Sex</Text>
               <View style={styles.chipRow}>
@@ -203,6 +221,11 @@ export function ManualScreen({
               </View>
             </View>
           </View>
+        </View>
+
+        {/* Contact & Online */}
+        <View style={styles.card}>
+          <Text style={styles.sectionHeader}>Contact & Online</Text>
 
           <View>
             <View style={styles.rowBetween}>
@@ -218,8 +241,10 @@ export function ManualScreen({
             <TextInput
               style={styles.input}
               autoCapitalize="characters"
+              multiline
+              scrollEnabled={false}
               value={form.fbName}
-              onChangeText={(v) => updateField('fbName', v.toUpperCase())}
+              onChangeText={(v) => updateField('fbName', v.replace(/\n/g, ' ').toUpperCase())}
             />
           </View>
 
@@ -239,55 +264,69 @@ export function ManualScreen({
               style={styles.input}
               keyboardType="email-address"
               autoCapitalize="none"
+              multiline
+              scrollEnabled={false}
               placeholder="student@gmail.com"
               value={form.email}
-              onChangeText={(v) => updateField('email', v.toLowerCase())}
+              onChangeText={(v) => updateField('email', v.replace(/\s+/g, '').toLowerCase())}
             />
           </View>
 
-          <View style={styles.twoCol}>
-            <View style={styles.flex1}>
-              <Text style={styles.label}>Student Contact</Text>
-              <TextInput
-                style={[styles.input, styles.mono]}
-                keyboardType="phone-pad"
-                maxLength={12}
-                placeholder="09171234567"
-                value={form.studentContact}
-                onChangeText={(v) => updateField('studentContact', v.replace(/\D/g, ''))}
-              />
-            </View>
-            <View style={styles.flex1}>
-              <View style={styles.rowBetween}>
-                <Text style={styles.label}>Guardian Contact</Text>
-                <TouchableOpacity
-                  onPress={() => updateField('guardianContact', form.studentContact)}
-                >
-                  <Text style={styles.shortcut}>⚡ Same</Text>
-                </TouchableOpacity>
-              </View>
-              <TextInput
-                style={[styles.input, styles.mono]}
-                keyboardType="phone-pad"
-                maxLength={12}
-                placeholder="09189876543"
-                value={form.guardianContact}
-                onChangeText={(v) => updateField('guardianContact', v.replace(/\D/g, ''))}
-              />
-            </View>
+          <View>
+            <Text style={styles.label}>Student's Contact Number</Text>
+            <TextInput
+              style={[styles.input, styles.mono]}
+              keyboardType="phone-pad"
+              maxLength={12}
+              placeholder="09171234567"
+              value={form.studentContact}
+              onChangeText={(v) => updateField('studentContact', v.replace(/\D/g, ''))}
+            />
           </View>
+        </View>
+
+        {/* Guardian */}
+        <View style={styles.card}>
+          <Text style={styles.sectionHeader}>Guardian Information</Text>
 
           <View>
             <Text style={styles.label}>Name of Guardian</Text>
             <TextInput
               style={styles.input}
               autoCapitalize="characters"
+              multiline
+              scrollEnabled={false}
               value={form.guardianName}
-              onChangeText={(v) => updateField('guardianName', v.toUpperCase())}
+              onChangeText={(v) =>
+                updateField('guardianName', v.replace(/\n/g, ' ').toUpperCase())
+              }
             />
           </View>
 
-          {/* School + 1-Tap Recent Schools */}
+          <View>
+            <View style={styles.rowBetween}>
+              <Text style={styles.label}>Guardian's Contact Number</Text>
+              <TouchableOpacity
+                onPress={() => updateField('guardianContact', form.studentContact)}
+              >
+                <Text style={styles.shortcut}>⚡ Same as Student #</Text>
+              </TouchableOpacity>
+            </View>
+            <TextInput
+              style={[styles.input, styles.mono]}
+              keyboardType="phone-pad"
+              maxLength={12}
+              placeholder="09189876543"
+              value={form.guardianContact}
+              onChangeText={(v) => updateField('guardianContact', v.replace(/\D/g, ''))}
+            />
+          </View>
+        </View>
+
+        {/* School & Classroom */}
+        <View style={styles.card}>
+          <Text style={styles.sectionHeader}>School & Classroom</Text>
+
           <View>
             <View style={styles.rowBetween}>
               <Text style={styles.label}>Name of School (Target Tab) *</Text>
@@ -319,12 +358,13 @@ export function ManualScreen({
             <TextInput
               style={styles.input}
               autoCapitalize="characters"
+              multiline
+              scrollEnabled={false}
               value={form.schoolName}
-              onChangeText={(v) => updateField('schoolName', v.toUpperCase())}
+              onChangeText={(v) => updateField('schoolName', v.replace(/\n/g, ' ').toUpperCase())}
             />
           </View>
 
-          {/* Grade / Section + Recent Chips */}
           <View>
             <Text style={styles.label}>Grade / Section</Text>
             {recentSections.length > 0 && (
@@ -353,13 +393,16 @@ export function ManualScreen({
             <TextInput
               style={styles.input}
               autoCapitalize="characters"
+              multiline
+              scrollEnabled={false}
               placeholder="10 - DIGNITY"
               value={form.gradeSection}
-              onChangeText={(v) => updateField('gradeSection', v.toUpperCase())}
+              onChangeText={(v) =>
+                updateField('gradeSection', v.replace(/\n/g, ' ').toUpperCase())
+              }
             />
           </View>
 
-          {/* Adviser + 1-Tap Recent Advisers */}
           <View>
             <View style={styles.rowBetween}>
               <Text style={styles.label}>Name of Adviser</Text>
@@ -395,8 +438,12 @@ export function ManualScreen({
             <TextInput
               style={styles.input}
               autoCapitalize="characters"
+              multiline
+              scrollEnabled={false}
               value={form.adviserName}
-              onChangeText={(v) => updateField('adviserName', v.toUpperCase())}
+              onChangeText={(v) =>
+                updateField('adviserName', v.replace(/\n/g, ' ').toUpperCase())
+              }
             />
           </View>
 
@@ -419,50 +466,61 @@ export function ManualScreen({
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#f1f5f9' },
-  content: { padding: 12, paddingBottom: 120 },
+  content: { padding: 12, gap: 12, paddingBottom: 130 },
   card: {
     backgroundColor: '#ffffff',
     borderRadius: 14,
     padding: 14,
-    gap: 10,
+    gap: 11,
     borderWidth: 1,
     borderColor: '#e2e8f0',
   },
-  title: { fontSize: 15, fontWeight: '700', color: '#0f172a' },
+  sectionHeader: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#1d4ed8',
+    textTransform: 'uppercase',
+    letterSpacing: 0.6,
+  },
+  title: { fontSize: 16, fontWeight: '800', color: '#0f172a' },
   subtitle: { fontSize: 12, color: '#64748b' },
-  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  label: { fontSize: 11, fontWeight: '600', color: '#475569', marginBottom: 3 },
-  labelBold: { fontSize: 12, fontWeight: '700', color: '#0f172a', flex: 1 },
-  monoCounter: { fontSize: 11, fontFamily: 'monospace', color: '#64748b' },
-  shortcut: { fontSize: 11, fontWeight: '700', color: '#1d4ed8' },
-  twoCol: { flexDirection: 'row', gap: 8 },
+  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
+  ageSexRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, alignItems: 'flex-end' },
+  label: { fontSize: 12, fontWeight: '700', color: '#475569', marginBottom: 4 },
+  labelBold: { fontSize: 13, fontWeight: '700', color: '#0f172a', flex: 1 },
+  monoCounter: { fontSize: 12, fontFamily: 'monospace', color: '#64748b', fontWeight: '700' },
+  shortcut: { fontSize: 12, fontWeight: '700', color: '#1d4ed8' },
   flex1: { flex: 1 },
   input: {
     backgroundColor: '#f8fafc',
     borderWidth: 1,
     borderColor: '#cbd5e1',
-    borderRadius: 9,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    fontSize: 13,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    minHeight: 46,
+    fontSize: 15,
+    lineHeight: 21,
     color: '#0f172a',
+    textAlignVertical: 'center',
   },
-  mono: { fontFamily: 'monospace' },
-  chipRow: { flexDirection: 'row', gap: 5 },
+  mono: { fontFamily: 'monospace', letterSpacing: 0.5 },
+  chipRow: { flexDirection: 'row', gap: 6, alignItems: 'center' },
   chip: {
-    paddingHorizontal: 11,
-    paddingVertical: 8,
-    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 10,
     backgroundColor: '#f8fafc',
     borderWidth: 1,
     borderColor: '#cbd5e1',
   },
   chipActive: { backgroundColor: '#1d4ed8', borderColor: '#1d4ed8' },
-  chipText: { fontSize: 12, fontWeight: '700', color: '#334155' },
+  chipText: { fontSize: 13, fontWeight: '700', color: '#334155' },
   chipTextActive: { color: '#ffffff' },
+  ageInput: { width: 52, minHeight: 42, textAlign: 'center', paddingHorizontal: 4 },
   schoolPills: { flexDirection: 'row', marginBottom: 6 },
   pill: {
-    paddingHorizontal: 10,
+    paddingHorizontal: 11,
     paddingVertical: 6,
     borderRadius: 999,
     borderWidth: 1,
@@ -471,24 +529,24 @@ const styles = StyleSheet.create({
     marginRight: 6,
   },
   pillActive: { backgroundColor: '#1d4ed8', borderColor: '#1d4ed8' },
-  pillText: { fontSize: 11, fontWeight: '600', color: '#334155' },
+  pillText: { fontSize: 12, fontWeight: '600', color: '#334155' },
   pillTextActive: { color: '#ffffff' },
   buttonRow: { flexDirection: 'row', gap: 10, marginTop: 4 },
   clearBtn: {
-    paddingHorizontal: 16,
-    paddingVertical: 13,
+    paddingHorizontal: 18,
+    paddingVertical: 14,
     borderRadius: 12,
     borderWidth: 1,
     borderColor: '#cbd5e1',
     backgroundColor: '#f8fafc',
   },
-  clearBtnText: { fontWeight: '700', color: '#334155', fontSize: 13 },
+  clearBtnText: { fontWeight: '700', color: '#334155', fontSize: 14 },
   saveBtn: {
     flex: 1,
     backgroundColor: '#1d4ed8',
-    paddingVertical: 13,
+    paddingVertical: 14,
     borderRadius: 12,
     alignItems: 'center',
   },
-  saveBtnText: { color: '#ffffff', fontWeight: '700', fontSize: 14 },
+  saveBtnText: { color: '#ffffff', fontWeight: '800', fontSize: 15 },
 });

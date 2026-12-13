@@ -12,8 +12,10 @@ import {
   Text,
   TextInput,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import {
   normalizeReservation,
   ReservationData,
@@ -44,10 +46,15 @@ export function VerifyScreen({
   onDiscard,
   onGoScan,
 }: VerifyScreenProps) {
+  const { height: screenHeight } = useWindowDimensions();
   const current = readyItems[0];
   const [form, setForm] = useState<ReservationData | null>(current ? current.extracted : null);
   const [zoomVisible, setZoomVisible] = useState(false);
   const [keyboardOpen, setKeyboardOpen] = useState(false);
+
+  const photoHeight = keyboardOpen
+    ? 86
+    : Math.min(220, Math.max(150, Math.round(screenHeight * 0.24)));
 
   useEffect(() => {
     setForm(current ? { ...current.extracted } : null);
@@ -65,13 +72,14 @@ export function VerifyScreen({
   if (!current || !form) {
     return (
       <View style={styles.emptyBox}>
+        <Ionicons name="checkmark-done-circle-outline" size={52} color="#94a3b8" />
         <Text style={styles.emptyTitle}>No Scanned Forms Waiting</Text>
         <Text style={styles.emptySub}>
-          Snap paper reservation forms on the Rapid Scan tab. Extracted forms will appear here
-          for 1-tap Split-Screen Verification.
+          Snap paper reservation forms on the Scan tab. Extracted forms will appear here for
+          split-screen verification.
         </Text>
         <TouchableOpacity style={styles.primaryBtn} onPress={onGoScan}>
-          <Text style={styles.primaryBtnText}>← Go to Rapid Scan</Text>
+          <Text style={styles.primaryBtnText}>← Go to Scan</Text>
         </TouchableOpacity>
       </View>
     );
@@ -107,12 +115,10 @@ export function VerifyScreen({
       behavior="padding"
       keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 80}
     >
-      {/* TOP HALF: Captured Paper Photo (auto-compacts while typing so keyboard never blocks inputs!) */}
-      <View style={[styles.photoPane, keyboardOpen && styles.photoPaneCompact]}>
+      {/* TOP: Responsive Captured Paper Photo */}
+      <View style={[styles.photoPane, { height: photoHeight }]}>
         <View style={styles.photoHeader}>
-          <Text style={styles.photoTitle}>
-            Captured Form ({readyItems.length} left)
-          </Text>
+          <Text style={styles.photoTitle}>Captured Form ({readyItems.length} left)</Text>
           <View
             style={[
               styles.badge,
@@ -143,160 +149,173 @@ export function VerifyScreen({
         )}
       </View>
 
-      {/* BOTTOM HALF: Pre-filled Extracted Fields + Turbo Shortcuts */}
+      {/* BOTTOM: Full-Width, Auto-Wrapping Readable Inputs (Zero Left-Right Scrolling!) */}
       <ScrollView
         style={styles.formPane}
         contentContainerStyle={styles.formContent}
         keyboardShouldPersistTaps="handled"
       >
-        <View style={styles.rowBetween}>
-          <Text style={styles.consentLabel}>RA 10173 Data Privacy Consent</Text>
-          <Switch
-            value={form.consentChecked}
-            onValueChange={(v) => updateField('consentChecked', v)}
-          />
-        </View>
+        {/* Section 1: Student Identity */}
+        <View style={styles.sectionCard}>
+          <Text style={styles.sectionHeader}>Student Identity</Text>
 
-        <View style={styles.threeCol}>
-          <View style={styles.flex1}>
+          <View style={styles.rowBetween}>
+            <Text style={styles.consentLabel}>RA 10173 Data Privacy Consent</Text>
+            <Switch
+              value={form.consentChecked}
+              onValueChange={(v) => updateField('consentChecked', v)}
+            />
+          </View>
+
+          <View>
             <Text style={styles.label}>Last Name *</Text>
             <TextInput
               style={[styles.input, isFlagged('lastName') && styles.flaggedInput]}
               autoCapitalize="characters"
+              multiline
+              scrollEnabled={false}
               value={form.lastName}
-              onChangeText={(v) => updateField('lastName', v.toUpperCase())}
+              onChangeText={(v) => updateField('lastName', v.replace(/\n/g, ' ').toUpperCase())}
             />
           </View>
-          <View style={styles.flex1}>
+
+          <View>
             <Text style={styles.label}>First Name *</Text>
             <TextInput
               style={[styles.input, isFlagged('firstName') && styles.flaggedInput]}
               autoCapitalize="characters"
+              multiline
+              scrollEnabled={false}
               value={form.firstName}
-              onChangeText={(v) => updateField('firstName', v.toUpperCase())}
+              onChangeText={(v) => updateField('firstName', v.replace(/\n/g, ' ').toUpperCase())}
             />
-          </View>
-          <View style={styles.flexSmall}>
-            <Text style={styles.label}>Middle</Text>
-            <TextInput
-              style={[styles.input, isFlagged('middleName') && styles.flaggedInput]}
-              autoCapitalize="characters"
-              value={form.middleName}
-              onChangeText={(v) => updateField('middleName', v.toUpperCase())}
-            />
-          </View>
-        </View>
-
-        {/* LRN */}
-        <View>
-          <View style={styles.rowBetween}>
-            <Text style={styles.label}>LRN Number (12 digits)</Text>
-            <Text style={styles.monoCounter}>{form.lrn.replace(/\D/g, '').length}/12</Text>
-          </View>
-          <TextInput
-            style={[styles.input, styles.mono, isFlagged('lrn') && styles.flaggedInput]}
-            keyboardType="number-pad"
-            maxLength={12}
-            value={form.lrn}
-            onChangeText={(v) => updateField('lrn', v.replace(/\D/g, '').slice(0, 12))}
-          />
-        </View>
-
-        {/* 1-Tap Age Pills + Sex */}
-        <View style={styles.twoCol}>
-          <View style={styles.flex1}>
-            <Text style={styles.label}>Age (1-Tap)</Text>
-            <View style={styles.chipRow}>
-              {AGE_CHIPS.map((age) => {
-                const active = form.age === age;
-                return (
-                  <TouchableOpacity
-                    key={age}
-                    style={[styles.chip, active && styles.chipActive]}
-                    onPress={() => updateField('age', age)}
-                  >
-                    <Text style={[styles.chipText, active && styles.chipTextActive]}>{age}</Text>
-                  </TouchableOpacity>
-                );
-              })}
-              <TextInput
-                style={[styles.input, styles.ageInput]}
-                keyboardType="number-pad"
-                maxLength={2}
-                placeholder=".."
-                value={form.age}
-                onChangeText={(v) => updateField('age', v.replace(/\D/g, '').slice(0, 2))}
-              />
-            </View>
           </View>
 
           <View>
-            <Text style={styles.label}>Sex</Text>
-            <View style={styles.chipRow}>
-              {(['M', 'F'] as SexValue[]).map((sx) => {
-                const active = form.sex === sx;
-                return (
-                  <TouchableOpacity
-                    key={sx}
-                    style={[styles.chip, active && styles.chipActive]}
-                    onPress={() => updateField('sex', sx)}
-                  >
-                    <Text style={[styles.chipText, active && styles.chipTextActive]}>{sx}</Text>
-                  </TouchableOpacity>
-                );
-              })}
+            <Text style={styles.label}>Middle Name / M.I.</Text>
+            <TextInput
+              style={[styles.input, isFlagged('middleName') && styles.flaggedInput]}
+              autoCapitalize="characters"
+              multiline
+              scrollEnabled={false}
+              value={form.middleName}
+              onChangeText={(v) => updateField('middleName', v.replace(/\n/g, ' ').toUpperCase())}
+            />
+          </View>
+
+          <View>
+            <View style={styles.rowBetween}>
+              <Text style={styles.label}>LRN Number (12 digits)</Text>
+              <Text style={styles.monoCounter}>{form.lrn.replace(/\D/g, '').length}/12</Text>
+            </View>
+            <TextInput
+              style={[styles.input, styles.mono, isFlagged('lrn') && styles.flaggedInput]}
+              keyboardType="number-pad"
+              maxLength={12}
+              value={form.lrn}
+              onChangeText={(v) => updateField('lrn', v.replace(/\D/g, '').slice(0, 12))}
+            />
+          </View>
+
+          <View style={styles.ageSexRow}>
+            <View style={styles.flex1}>
+              <Text style={styles.label}>Age (1-Tap)</Text>
+              <View style={styles.chipRow}>
+                {AGE_CHIPS.map((age) => {
+                  const active = form.age === age;
+                  return (
+                    <TouchableOpacity
+                      key={age}
+                      style={[styles.chip, active && styles.chipActive]}
+                      onPress={() => updateField('age', age)}
+                    >
+                      <Text style={[styles.chipText, active && styles.chipTextActive]}>{age}</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+                <TextInput
+                  style={[styles.input, styles.ageInput]}
+                  keyboardType="number-pad"
+                  maxLength={2}
+                  placeholder=".."
+                  value={form.age}
+                  onChangeText={(v) => updateField('age', v.replace(/\D/g, '').slice(0, 2))}
+                />
+              </View>
+            </View>
+
+            <View>
+              <Text style={styles.label}>Sex</Text>
+              <View style={styles.chipRow}>
+                {(['M', 'F'] as SexValue[]).map((sx) => {
+                  const active = form.sex === sx;
+                  return (
+                    <TouchableOpacity
+                      key={sx}
+                      style={[styles.chip, active && styles.chipActive]}
+                      onPress={() => updateField('sex', sx)}
+                    >
+                      <Text style={[styles.chipText, active && styles.chipTextActive]}>{sx}</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
             </View>
           </View>
         </View>
 
-        {/* FB Name + Same as Full Name */}
-        <View>
-          <View style={styles.rowBetween}>
-            <Text style={styles.label}>FB Name</Text>
-            <TouchableOpacity
-              onPress={() =>
-                updateField('fbName', `${form.firstName} ${form.lastName}`.trim().toUpperCase())
-              }
-            >
-              <Text style={styles.shortcut}>⚡ Same as Full Name</Text>
-            </TouchableOpacity>
-          </View>
-          <TextInput
-            style={[styles.input, isFlagged('fbName') && styles.flaggedInput]}
-            autoCapitalize="characters"
-            value={form.fbName}
-            onChangeText={(v) => updateField('fbName', v.toUpperCase())}
-          />
-        </View>
+        {/* Section 2: Contact & Online Info */}
+        <View style={styles.sectionCard}>
+          <Text style={styles.sectionHeader}>Contact & Online</Text>
 
-        {/* Email + @gmail.com shortcut */}
-        <View>
-          <View style={styles.rowBetween}>
-            <Text style={styles.label}>Email Address</Text>
-            <TouchableOpacity
-              onPress={() => {
-                const base = form.email.trim().toLowerCase();
-                if (base && !base.includes('@')) {
-                  updateField('email', `${base}@gmail.com`);
+          <View>
+            <View style={styles.rowBetween}>
+              <Text style={styles.label}>FB Name</Text>
+              <TouchableOpacity
+                onPress={() =>
+                  updateField('fbName', `${form.firstName} ${form.lastName}`.trim().toUpperCase())
                 }
-              }}
-            >
-              <Text style={styles.shortcut}>⚡ +@gmail.com</Text>
-            </TouchableOpacity>
+              >
+                <Text style={styles.shortcut}>⚡ Same as Full Name</Text>
+              </TouchableOpacity>
+            </View>
+            <TextInput
+              style={[styles.input, isFlagged('fbName') && styles.flaggedInput]}
+              autoCapitalize="characters"
+              multiline
+              scrollEnabled={false}
+              value={form.fbName}
+              onChangeText={(v) => updateField('fbName', v.replace(/\n/g, ' ').toUpperCase())}
+            />
           </View>
-          <TextInput
-            style={[styles.input, isFlagged('email') && styles.flaggedInput]}
-            keyboardType="email-address"
-            autoCapitalize="none"
-            value={form.email}
-            onChangeText={(v) => updateField('email', v.toLowerCase())}
-          />
-        </View>
 
-        {/* Student & Guardian Contacts */}
-        <View style={styles.twoCol}>
-          <View style={styles.flex1}>
-            <Text style={styles.label}>Student Contact</Text>
+          <View>
+            <View style={styles.rowBetween}>
+              <Text style={styles.label}>Email Address</Text>
+              <TouchableOpacity
+                onPress={() => {
+                  const base = form.email.trim().toLowerCase();
+                  if (base && !base.includes('@')) {
+                    updateField('email', `${base}@gmail.com`);
+                  }
+                }}
+              >
+                <Text style={styles.shortcut}>⚡ +@gmail.com</Text>
+              </TouchableOpacity>
+            </View>
+            <TextInput
+              style={[styles.input, isFlagged('email') && styles.flaggedInput]}
+              keyboardType="email-address"
+              autoCapitalize="none"
+              multiline
+              scrollEnabled={false}
+              value={form.email}
+              onChangeText={(v) => updateField('email', v.replace(/\s+/g, '').toLowerCase())}
+            />
+          </View>
+
+          <View>
+            <Text style={styles.label}>Student's Contact Number</Text>
             <TextInput
               style={[
                 styles.input,
@@ -309,13 +328,33 @@ export function VerifyScreen({
               onChangeText={(v) => updateField('studentContact', v.replace(/\D/g, ''))}
             />
           </View>
-          <View style={styles.flex1}>
+        </View>
+
+        {/* Section 3: Guardian Info */}
+        <View style={styles.sectionCard}>
+          <Text style={styles.sectionHeader}>Guardian Information</Text>
+
+          <View>
+            <Text style={styles.label}>Name of Guardian</Text>
+            <TextInput
+              style={[styles.input, isFlagged('guardianName') && styles.flaggedInput]}
+              autoCapitalize="characters"
+              multiline
+              scrollEnabled={false}
+              value={form.guardianName}
+              onChangeText={(v) =>
+                updateField('guardianName', v.replace(/\n/g, ' ').toUpperCase())
+              }
+            />
+          </View>
+
+          <View>
             <View style={styles.rowBetween}>
-              <Text style={styles.label}>Guardian Contact</Text>
+              <Text style={styles.label}>Guardian's Contact Number</Text>
               <TouchableOpacity
                 onPress={() => updateField('guardianContact', form.studentContact)}
               >
-                <Text style={styles.shortcut}>⚡ Same</Text>
+                <Text style={styles.shortcut}>⚡ Same as Student #</Text>
               </TouchableOpacity>
             </View>
             <TextInput
@@ -332,128 +371,130 @@ export function VerifyScreen({
           </View>
         </View>
 
-        <View>
-          <Text style={styles.label}>Name of Guardian</Text>
-          <TextInput
-            style={[styles.input, isFlagged('guardianName') && styles.flaggedInput]}
-            autoCapitalize="characters"
-            value={form.guardianName}
-            onChangeText={(v) => updateField('guardianName', v.toUpperCase())}
-          />
-        </View>
+        {/* Section 4: School & Section */}
+        <View style={styles.sectionCard}>
+          <Text style={styles.sectionHeader}>School & Classroom</Text>
 
-        {/* School + 1-Tap Recent Schools */}
-        <View>
-          <View style={styles.rowBetween}>
-            <Text style={styles.label}>Name of School (Target Tab) *</Text>
-            {knownSchools.length > 0 && (
-              <TouchableOpacity onPress={() => updateField('schoolName', knownSchools[0])}>
-                <Text style={styles.shortcut}>⚡ Recent School</Text>
-              </TouchableOpacity>
-            )}
-          </View>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            keyboardShouldPersistTaps="handled"
-            style={styles.recentRow}
-          >
-            {knownSchools.map((s) => {
-              const active = form.schoolName === s;
-              return (
-                <TouchableOpacity
-                  key={s}
-                  style={[styles.recentPill, active && styles.recentPillActive]}
-                  onPress={() => updateField('schoolName', s)}
-                >
-                  <Text style={[styles.recentPillText, active && styles.recentPillTextActive]}>
-                    {s}
-                  </Text>
+          <View>
+            <View style={styles.rowBetween}>
+              <Text style={styles.label}>Name of School (Target Tab) *</Text>
+              {knownSchools.length > 0 && (
+                <TouchableOpacity onPress={() => updateField('schoolName', knownSchools[0])}>
+                  <Text style={styles.shortcut}>⚡ Recent School</Text>
                 </TouchableOpacity>
-              );
-            })}
-          </ScrollView>
-          <TextInput
-            style={styles.input}
-            autoCapitalize="characters"
-            value={form.schoolName}
-            onChangeText={(v) => updateField('schoolName', v.toUpperCase())}
-          />
-        </View>
-
-        {/* Grade / Section + Recent Chips */}
-        <View>
-          <Text style={styles.label}>Grade / Section</Text>
-          {recentSections.length > 0 && (
+              )}
+            </View>
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
               style={styles.recentRow}
             >
-              {recentSections.map((sec) => {
-                const active = form.gradeSection === sec;
+              {knownSchools.map((s) => {
+                const active = form.schoolName === s;
                 return (
                   <TouchableOpacity
-                    key={sec}
+                    key={s}
                     style={[styles.recentPill, active && styles.recentPillActive]}
-                    onPress={() => updateField('gradeSection', sec)}
+                    onPress={() => updateField('schoolName', s)}
                   >
                     <Text style={[styles.recentPillText, active && styles.recentPillTextActive]}>
-                      ⚡ {sec}
+                      {s}
                     </Text>
                   </TouchableOpacity>
                 );
               })}
             </ScrollView>
-          )}
-          <TextInput
-            style={styles.input}
-            autoCapitalize="characters"
-            value={form.gradeSection}
-            onChangeText={(v) => updateField('gradeSection', v.toUpperCase())}
-          />
-        </View>
-
-        {/* Adviser + 1-Tap Recent Advisers */}
-        <View>
-          <View style={styles.rowBetween}>
-            <Text style={styles.label}>Name of Adviser</Text>
-            {recentAdvisers.length > 0 && (
-              <TouchableOpacity onPress={() => updateField('adviserName', recentAdvisers[0])}>
-                <Text style={styles.shortcut}>⚡ Recent Adviser</Text>
-              </TouchableOpacity>
-            )}
+            <TextInput
+              style={styles.input}
+              autoCapitalize="characters"
+              multiline
+              scrollEnabled={false}
+              value={form.schoolName}
+              onChangeText={(v) => updateField('schoolName', v.replace(/\n/g, ' ').toUpperCase())}
+            />
           </View>
-          {recentAdvisers.length > 0 && (
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              keyboardShouldPersistTaps="handled"
-              style={styles.recentRow}
-            >
-              {recentAdvisers.map((adv) => {
-                const active = form.adviserName === adv;
-                return (
-                  <TouchableOpacity
-                    key={adv}
-                    style={[styles.recentPill, active && styles.recentPillActive]}
-                    onPress={() => updateField('adviserName', adv)}
-                  >
-                    <Text style={[styles.recentPillText, active && styles.recentPillTextActive]}>
-                      ⚡ {adv}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
-          )}
-          <TextInput
-            style={styles.input}
-            autoCapitalize="characters"
-            value={form.adviserName}
-            onChangeText={(v) => updateField('adviserName', v.toUpperCase())}
-          />
+
+          <View>
+            <Text style={styles.label}>Grade / Section</Text>
+            {recentSections.length > 0 && (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
+                style={styles.recentRow}
+              >
+                {recentSections.map((sec) => {
+                  const active = form.gradeSection === sec;
+                  return (
+                    <TouchableOpacity
+                      key={sec}
+                      style={[styles.recentPill, active && styles.recentPillActive]}
+                      onPress={() => updateField('gradeSection', sec)}
+                    >
+                      <Text style={[styles.recentPillText, active && styles.recentPillTextActive]}>
+                        ⚡ {sec}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+            )}
+            <TextInput
+              style={styles.input}
+              autoCapitalize="characters"
+              multiline
+              scrollEnabled={false}
+              value={form.gradeSection}
+              onChangeText={(v) =>
+                updateField('gradeSection', v.replace(/\n/g, ' ').toUpperCase())
+              }
+            />
+          </View>
+
+          <View>
+            <View style={styles.rowBetween}>
+              <Text style={styles.label}>Name of Adviser</Text>
+              {recentAdvisers.length > 0 && (
+                <TouchableOpacity onPress={() => updateField('adviserName', recentAdvisers[0])}>
+                  <Text style={styles.shortcut}>⚡ Recent Adviser</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+            {recentAdvisers.length > 0 && (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
+                style={styles.recentRow}
+              >
+                {recentAdvisers.map((adv) => {
+                  const active = form.adviserName === adv;
+                  return (
+                    <TouchableOpacity
+                      key={adv}
+                      style={[styles.recentPill, active && styles.recentPillActive]}
+                      onPress={() => updateField('adviserName', adv)}
+                    >
+                      <Text style={[styles.recentPillText, active && styles.recentPillTextActive]}>
+                        ⚡ {adv}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+            )}
+            <TextInput
+              style={styles.input}
+              autoCapitalize="characters"
+              multiline
+              scrollEnabled={false}
+              value={form.adviserName}
+              onChangeText={(v) =>
+                updateField('adviserName', v.replace(/\n/g, ' ').toUpperCase())
+              }
+            />
+          </View>
         </View>
       </ScrollView>
 
@@ -468,7 +509,7 @@ export function VerifyScreen({
             ])
           }
         >
-          <Text style={styles.discardText}>Delete</Text>
+          <Ionicons name="trash-outline" size={18} color="#dc2626" />
         </TouchableOpacity>
         <TouchableOpacity style={styles.secondaryBtn} onPress={() => onSkip(current.id)}>
           <Text style={styles.secondaryText}>Skip</Text>
@@ -501,30 +542,26 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    padding: 24,
+    padding: 28,
     gap: 12,
     backgroundColor: '#f1f5f9',
   },
-  emptyTitle: { fontSize: 17, fontWeight: '700', color: '#0f172a' },
-  emptySub: { fontSize: 13, color: '#64748b', textAlign: 'center' },
+  emptyTitle: { fontSize: 18, fontWeight: '800', color: '#0f172a' },
+  emptySub: { fontSize: 13, color: '#64748b', textAlign: 'center', lineHeight: 20 },
   primaryBtn: {
     backgroundColor: '#1d4ed8',
-    paddingHorizontal: 18,
-    paddingVertical: 11,
+    paddingHorizontal: 20,
+    paddingVertical: 12,
     borderRadius: 12,
   },
-  primaryBtnText: { color: '#ffffff', fontWeight: '700', fontSize: 13 },
+  primaryBtnText: { color: '#ffffff', fontWeight: '700', fontSize: 14 },
   photoPane: {
-    height: 205,
     backgroundColor: '#0f172a',
     paddingHorizontal: 10,
     paddingTop: 8,
     paddingBottom: 6,
     borderBottomWidth: 2,
     borderBottomColor: '#1d4ed8',
-  },
-  photoPaneCompact: {
-    height: 92,
   },
   photoHeader: {
     flexDirection: 'row',
@@ -533,7 +570,7 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   photoTitle: { color: '#ffffff', fontSize: 12, fontWeight: '700' },
-  badge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 },
+  badge: { paddingHorizontal: 9, paddingVertical: 3, borderRadius: 999 },
   badgeWarn: { backgroundColor: '#f59e0b' },
   badgeOk: { backgroundColor: '#16a34a' },
   badgeText: { color: '#ffffff', fontSize: 11, fontWeight: '700' },
@@ -543,79 +580,96 @@ const styles = StyleSheet.create({
     position: 'absolute',
     right: 6,
     bottom: 4,
-    backgroundColor: 'rgba(15, 23, 42, 0.75)',
+    backgroundColor: 'rgba(15, 23, 42, 0.78)',
     color: '#e2e8f0',
-    fontSize: 10,
+    fontSize: 11,
     paddingHorizontal: 8,
-    paddingVertical: 2,
+    paddingVertical: 3,
     borderRadius: 999,
   },
   flagBanner: {
     marginTop: 4,
     backgroundColor: '#fef3c7',
     color: '#92400e',
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '600',
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 6,
   },
   formPane: { flex: 1 },
-  formContent: { padding: 12, gap: 10, paddingBottom: 110 },
+  formContent: { padding: 12, gap: 12, paddingBottom: 120 },
+  sectionCard: {
+    backgroundColor: '#ffffff',
+    borderRadius: 14,
+    padding: 14,
+    gap: 11,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+  },
+  sectionHeader: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#1d4ed8',
+    textTransform: 'uppercase',
+    letterSpacing: 0.6,
+  },
   rowBetween: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 8,
   },
-  consentLabel: { fontSize: 12, fontWeight: '700', color: '#0f172a' },
-  label: { fontSize: 11, fontWeight: '600', color: '#475569', marginBottom: 3 },
-  monoCounter: { fontSize: 11, fontFamily: 'monospace', color: '#64748b' },
-  shortcut: { fontSize: 11, fontWeight: '700', color: '#1d4ed8' },
-  threeCol: { flexDirection: 'row', gap: 6 },
-  twoCol: { flexDirection: 'row', gap: 8 },
+  ageSexRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, alignItems: 'flex-end' },
+  consentLabel: { fontSize: 13, fontWeight: '700', color: '#0f172a', flex: 1 },
+  label: { fontSize: 12, fontWeight: '700', color: '#475569', marginBottom: 4 },
+  monoCounter: { fontSize: 12, fontFamily: 'monospace', color: '#64748b', fontWeight: '700' },
+  shortcut: { fontSize: 12, fontWeight: '700', color: '#1d4ed8' },
   flex1: { flex: 1 },
-  flexSmall: { flex: 0.7 },
   input: {
-    backgroundColor: '#ffffff',
+    backgroundColor: '#f8fafc',
     borderWidth: 1,
     borderColor: '#cbd5e1',
-    borderRadius: 9,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    fontSize: 13,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    minHeight: 46,
+    fontSize: 15,
+    lineHeight: 21,
     color: '#0f172a',
+    textAlignVertical: 'center',
   },
   flaggedInput: {
     borderWidth: 2,
     borderColor: '#f59e0b',
     backgroundColor: '#fffbeb',
   },
-  mono: { fontFamily: 'monospace' },
-  chipRow: { flexDirection: 'row', gap: 4, alignItems: 'center' },
+  mono: { fontFamily: 'monospace', letterSpacing: 0.5 },
+  chipRow: { flexDirection: 'row', gap: 6, alignItems: 'center' },
   chip: {
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    borderRadius: 8,
-    backgroundColor: '#ffffff',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 10,
+    backgroundColor: '#f8fafc',
     borderWidth: 1,
     borderColor: '#cbd5e1',
   },
   chipActive: { backgroundColor: '#1d4ed8', borderColor: '#1d4ed8' },
-  chipText: { fontSize: 12, fontWeight: '700', color: '#334155' },
+  chipText: { fontSize: 13, fontWeight: '700', color: '#334155' },
   chipTextActive: { color: '#ffffff' },
-  ageInput: { width: 44, textAlign: 'center', paddingHorizontal: 4 },
+  ageInput: { width: 52, minHeight: 42, textAlign: 'center', paddingHorizontal: 4 },
   recentRow: { flexDirection: 'row', marginBottom: 6 },
   recentPill: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
     borderRadius: 999,
     borderWidth: 1,
     borderColor: '#cbd5e1',
-    backgroundColor: '#ffffff',
+    backgroundColor: '#f8fafc',
     marginRight: 6,
   },
   recentPillActive: { backgroundColor: '#1d4ed8', borderColor: '#1d4ed8' },
-  recentPillText: { fontSize: 11, fontWeight: '600', color: '#334155' },
+  recentPillText: { fontSize: 12, fontWeight: '600', color: '#334155' },
   recentPillTextActive: { color: '#ffffff' },
   footerBar: {
     flexDirection: 'row',
@@ -626,26 +680,28 @@ const styles = StyleSheet.create({
     borderColor: '#e2e8f0',
   },
   secondaryBtn: {
-    paddingHorizontal: 12,
-    paddingVertical: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 13,
     borderRadius: 12,
     borderWidth: 1,
     borderColor: '#cbd5e1',
     backgroundColor: '#f8fafc',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  secondaryText: { fontSize: 12, fontWeight: '700', color: '#334155' },
-  discardText: { fontSize: 12, fontWeight: '700', color: '#dc2626' },
+  secondaryText: { fontSize: 13, fontWeight: '700', color: '#334155' },
   approveBtn: {
     flex: 1,
     backgroundColor: '#16a34a',
-    paddingVertical: 12,
+    paddingVertical: 13,
     borderRadius: 12,
     alignItems: 'center',
+    justifyContent: 'center',
   },
-  approveText: { color: '#ffffff', fontSize: 14, fontWeight: '700' },
+  approveText: { color: '#ffffff', fontSize: 15, fontWeight: '800' },
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.92)',
+    backgroundColor: 'rgba(0,0,0,0.94)',
     justifyContent: 'center',
     alignItems: 'center',
     padding: 16,
@@ -654,9 +710,9 @@ const styles = StyleSheet.create({
   closeModalBtn: {
     marginTop: 14,
     backgroundColor: '#ffffff',
-    paddingHorizontal: 20,
-    paddingVertical: 10,
+    paddingHorizontal: 24,
+    paddingVertical: 12,
     borderRadius: 999,
   },
-  closeModalText: { fontWeight: '700', color: '#0f172a' },
+  closeModalText: { fontWeight: '700', color: '#0f172a', fontSize: 14 },
 });
