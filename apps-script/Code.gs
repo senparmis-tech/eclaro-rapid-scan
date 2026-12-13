@@ -48,8 +48,8 @@ const COLUMN_WIDTHS = [
   220, // N: NAME OF ADVISER
 ];
 
-const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
-const DEFAULT_GEMINI_PRO_MODEL = 'gemini-2.5-pro';
+const DEFAULT_GEMINI_MODEL = 'gemini-flash-latest';
+const DEFAULT_GEMINI_PRO_MODEL = 'gemini-pro-latest';
 const JWT_EXPIRY_SECONDS = 7 * 24 * 60 * 60; // 7-day shift token
 
 const AUDIT_SHEET_NAME = '_SYNC_AUDIT_LOG';
@@ -612,21 +612,39 @@ function handleExtract_(payload, props) {
   const autoEscalate =
     (props.getProperty('AUTO_PRO_ESCALATION') || 'true').trim().toLowerCase() !== 'false';
 
-  const firstAttempt = callGeminiVision_(apiKey, primaryModel, imageBase64, mimeType);
+  let firstAttempt = callGeminiVision_(apiKey, primaryModel, imageBase64, mimeType);
+  let modelUsed = primaryModel;
+
+  // Future-proof fallback: if a hardcoded model ID was retired (404), auto-discover the newest active Flash model!
+  if (!firstAttempt.ok && firstAttempt.statusCode === 404) {
+    const discoveredFlash = discoverActiveModel_(apiKey, 'flash');
+    if (discoveredFlash && discoveredFlash !== primaryModel) {
+      firstAttempt = callGeminiVision_(apiKey, discoveredFlash, imageBase64, mimeType);
+      modelUsed = discoveredFlash;
+    }
+  }
+
   if (!firstAttempt.ok) {
     return jsonResponse_({ ok: false, error: firstAttempt.error });
   }
 
   let extracted = firstAttempt.extracted;
-  let modelUsed = primaryModel;
   let escalatedToPro = false;
 
   // Automatically re-read ONLY messy/uncertain forms with Gemini Pro
-  if (autoEscalate && primaryModel !== proModel && shouldEscalateToPro_(extracted)) {
-    const proAttempt = callGeminiVision_(apiKey, proModel, imageBase64, mimeType);
+  if (autoEscalate && modelUsed !== proModel && shouldEscalateToPro_(extracted)) {
+    let proAttempt = callGeminiVision_(apiKey, proModel, imageBase64, mimeType);
+    let proUsed = proModel;
+    if (!proAttempt.ok && proAttempt.statusCode === 404) {
+      const discoveredPro = discoverActiveModel_(apiKey, 'pro');
+      if (discoveredPro) {
+        proAttempt = callGeminiVision_(apiKey, discoveredPro, imageBase64, mimeType);
+        proUsed = discoveredPro;
+      }
+    }
     if (proAttempt.ok && proAttempt.extracted) {
       extracted = proAttempt.extracted;
-      modelUsed = proModel;
+      modelUsed = proUsed;
       escalatedToPro = true;
     }
   }
@@ -794,6 +812,7 @@ function callGeminiVision_(apiKey, model, imageBase64, mimeType) {
   if (statusCode < 200 || statusCode >= 300) {
     return {
       ok: false,
+      statusCode: statusCode,
       error: 'Gemini API error (' + statusCode + '): ' + rawText.slice(0, 300),
     };
   }
@@ -813,6 +832,47 @@ function callGeminiVision_(apiKey, model, imageBase64, mimeType) {
   }
 
   return { ok: true, extracted: JSON.parse(candidateText) };
+}
+
+/**
+ * Dynamically queries Google AI Studio's active models list if a model ID ever returns 404.
+ */
+function discoverActiveModel_(apiKey, tier) {
+  try {
+    const listUrl =
+      'https://generativelanguage.googleapis.com/v1beta/models?key=' +
+      encodeURIComponent(apiKey);
+    const resp = UrlFetchApp.fetch(listUrl, { method: 'get', muteHttpExceptions: true });
+    if (resp.getResponseCode() < 200 || resp.getResponseCode() >= 300) return '';
+    const data = JSON.parse(resp.getContentText());
+    const models = Array.isArray(data.models) ? data.models : [];
+
+    const candidates = models
+      .filter(function (m) {
+        const name = String(m.name || '').toLowerCase();
+        const methods = Array.isArray(m.supportedGenerationMethods)
+          ? m.supportedGenerationMethods
+          : [];
+        return (
+          methods.indexOf('generateContent') !== -1 &&
+          name.indexOf('gemini') !== -1 &&
+          name.indexOf('embedding') === -1 &&
+          name.indexOf('tts') === -1 &&
+          name.indexOf('image') === -1 &&
+          name.indexOf(tier) !== -1
+        );
+      })
+      .map(function (m) {
+        return String(m.name || '').replace(/^models\//, '');
+      });
+
+    if (candidates.length === 0) return '';
+    // Prefer newest versioned model (reverse lexical order puts 3.x / latest near top)
+    candidates.sort().reverse();
+    return candidates[0];
+  } catch (e) {
+    return '';
+  }
 }
 
 /**
