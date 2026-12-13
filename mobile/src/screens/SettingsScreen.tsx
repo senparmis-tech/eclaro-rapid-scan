@@ -4,6 +4,7 @@ import {
   Alert,
   KeyboardAvoidingView,
   Linking,
+  NativeModules,
   Platform,
   ScrollView,
   StyleSheet,
@@ -13,6 +14,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { loginEncoder, pingBackend } from '../services/api';
 import { AppSettings } from '../types/reservation';
 
@@ -29,6 +31,30 @@ export function SettingsScreen({ settings, onUpdateSettings }: SettingsScreenPro
   const [showLegacySecret, setShowLegacySecret] = useState(false);
   const [showGeminiKey, setShowGeminiKey] = useState(false);
   const [showApiGuide, setShowApiGuide] = useState(!settings.geminiApiKey);
+  const [sharingApk, setSharingApk] = useState(false);
+
+  const handleShareApk = async () => {
+    if (sharingApk) return;
+    const mod = NativeModules.ApkShareModule;
+    if (!mod || typeof mod.shareInstalledApk !== 'function') {
+      Alert.alert(
+        'Standalone APK Required',
+        'Direct APK sharing works inside the installed Android app (not Expo Go).'
+      );
+      return;
+    }
+    try {
+      setSharingApk(true);
+      await mod.shareInstalledApk();
+    } catch (err) {
+      Alert.alert(
+        'Share Error',
+        err instanceof Error ? err.message : 'Could not open Android Share sheet.'
+      );
+    } finally {
+      setSharingApk(false);
+    }
+  };
 
   const openAiStudio = () => {
     Linking.openURL('https://aistudio.google.com/apikey').catch(() => {
@@ -374,6 +400,31 @@ export function SettingsScreen({ settings, onUpdateSettings }: SettingsScreenPro
           )}
         </View>
 
+        {/* Share Installed APK via Bluetooth / Quick Share / Nearby */}
+        <View style={styles.card}>
+          <Text style={styles.title}>Share App With Other Encoders</Text>
+          <Text style={styles.subtitle}>
+            Send this installed app (.APK) straight to nearby Android phones using Quick Share,
+            Bluetooth, Nearby Share, or any Android share app — no internet or USB cable needed!
+          </Text>
+          <TouchableOpacity
+            style={[styles.shareApkBtn, sharingApk && styles.disabledBtn]}
+            disabled={sharingApk}
+            onPress={handleShareApk}
+          >
+            {sharingApk ? (
+              <ActivityIndicator color="#ffffff" />
+            ) : (
+              <View style={styles.shareApkInner}>
+                <Ionicons name="share-social-outline" size={18} color="#ffffff" />
+                <Text style={styles.shareApkBtnText}>
+                  Share App (.APK) via Quick Share / Bluetooth
+                </Text>
+              </View>
+            )}
+          </TouchableOpacity>
+        </View>
+
         <View style={styles.card}>
           <Text style={styles.title}>Known School Tabs ({settings.knownSchools.length})</Text>
           <Text style={styles.subtitle}>{settings.knownSchools.join(' • ')}</Text>
@@ -500,4 +551,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   openStudioBtnText: { color: '#ffffff', fontWeight: '800', fontSize: 13 },
+  shareApkBtn: {
+    backgroundColor: '#1d4ed8',
+    paddingVertical: 13,
+    paddingHorizontal: 14,
+    borderRadius: 12,
+    alignItems: 'center',
+  },
+  shareApkInner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  shareApkBtnText: { color: '#ffffff', fontWeight: '800', fontSize: 13 },
 });
