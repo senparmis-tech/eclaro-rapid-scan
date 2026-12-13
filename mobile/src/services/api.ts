@@ -14,6 +14,8 @@ export interface PingResult {
   spreadsheetName?: string;
   sheets?: string[];
   hasGeminiKey?: boolean;
+  usingDeviceKey?: boolean;
+  requireDeviceKey?: boolean;
   authMethod?: string;
   authenticatedAs?: string;
   authError?: boolean;
@@ -92,6 +94,7 @@ export async function pingBackend(settings: AppSettings): Promise<PingResult> {
   return postAuthenticated<PingResult>(settings, {
     action: 'ping',
     encoderName: settings.encoderName,
+    geminiApiKey: (settings.geminiApiKey || '').trim() || undefined,
   });
 }
 
@@ -104,6 +107,7 @@ export async function extractFormWithAI(
     action: 'extract',
     imageBase64,
     mimeType,
+    geminiApiKey: (settings.geminiApiKey || '').trim() || undefined,
   });
 }
 

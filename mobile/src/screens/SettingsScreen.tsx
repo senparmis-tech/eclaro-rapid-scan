@@ -26,8 +26,10 @@ export function SettingsScreen({ settings, onUpdateSettings }: SettingsScreenPro
   const [testing, setTesting] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string>('');
   const [showLegacySecret, setShowLegacySecret] = useState(false);
+  const [showGeminiKey, setShowGeminiKey] = useState(false);
 
   const isJwtSignedIn = Boolean(settings.jwtToken);
+  const hasDeviceGeminiKey = Boolean((settings.geminiApiKey || '').trim());
   const isJwtExpired =
     Boolean(settings.jwtExpiresAt) && new Date(settings.jwtExpiresAt).getTime() < Date.now();
 
@@ -106,7 +108,11 @@ export function SettingsScreen({ settings, onUpdateSettings }: SettingsScreenPro
       );
       onUpdateSettings({ ...settings, knownSchools: mergedSchools });
 
-      const aiStatus = res.hasGeminiKey ? 'Gemini AI: Ready' : 'Gemini AI: Key NOT set yet';
+      const aiStatus = res.usingDeviceKey
+        ? 'Gemini AI: Ready (Your Device Key)'
+        : res.hasGeminiKey
+          ? 'Gemini AI: Ready (Server Key)'
+          : 'Gemini AI: Enter Your Own Key Above!';
       const authLabel = res.authMethod === 'JWT' ? `JWT (${res.authenticatedAs})` : 'Shared Secret';
       setStatusMsg(
         `Connected (${authLabel}) to "${res.spreadsheetName}" • ${res.sheets?.length || 0} school tab(s) • ${aiStatus}`
@@ -281,6 +287,47 @@ export function SettingsScreen({ settings, onUpdateSettings }: SettingsScreenPro
               <Text style={styles.statusText}>{statusMsg}</Text>
             </View>
           ) : null}
+        </View>
+
+        {/* Per-Device Personal Gemini API Key Card (BYOK) */}
+        <View style={styles.card}>
+          <View style={styles.rowBetween}>
+            <Text style={styles.title}>Your Personal Gemini API Key</Text>
+            <View
+              style={[
+                styles.authPill,
+                hasDeviceGeminiKey ? styles.authPillOk : styles.authPillOff,
+              ]}
+            >
+              <Text style={styles.authPillText}>
+                {hasDeviceGeminiKey ? '✓ Device Key Set' : '⚠ Key Needed'}
+              </Text>
+            </View>
+          </View>
+
+          <Text style={styles.subtitle}>
+            Each phone uses its own Gemini API key (free at aistudio.google.com/apikey) so nobody
+            uses up another encoder's quota. Saved locally on this phone only.
+          </Text>
+
+          <View>
+            <View style={styles.rowBetween}>
+              <Text style={styles.label}>Gemini API Key (AIza...)</Text>
+              <TouchableOpacity onPress={() => setShowGeminiKey((v) => !v)}>
+                <Text style={styles.toggleLink}>{showGeminiKey ? 'Hide' : 'Show'}</Text>
+              </TouchableOpacity>
+            </View>
+            <TextInput
+              style={styles.input}
+              placeholder="Paste your AIza... key here"
+              placeholderTextColor="#94a3b8"
+              autoCapitalize="none"
+              autoCorrect={false}
+              secureTextEntry={!showGeminiKey}
+              value={settings.geminiApiKey}
+              onChangeText={(geminiApiKey) => onUpdateSettings({ ...settings, geminiApiKey })}
+            />
+          </View>
         </View>
 
         <View style={styles.card}>

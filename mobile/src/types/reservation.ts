@@ -58,6 +58,7 @@ export interface BatchLockState {
 export interface AppSettings {
   webAppUrl: string;
   apiSecret: string;
+  geminiApiKey: string;
   jwtToken: string;
   jwtExpiresAt: string;
   jwtRole: string;
@@ -77,6 +78,7 @@ export const DEFAULT_SCHOOLS = [
 export const DEFAULT_SETTINGS: AppSettings = {
   webAppUrl: '',
   apiSecret: '',
+  geminiApiKey: '',
   jwtToken: '',
   jwtExpiresAt: '',
   jwtRole: '',

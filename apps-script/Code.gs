@@ -4,13 +4,14 @@
  * Bound to: SENIOR HIGH SCHOOL ENROLLMENT FORM (Google Sheets)
  *
  * Script Properties (Project Settings -> Script Properties):
- *   - API_SECRET          : Shared fallback secret (and fallback JWT signing key if JWT_SECRET unset)
- *   - JWT_SECRET          : Recommended 32+ char secret for HS256 JWT signing
- *   - GEMINI_API_KEY      : Google AI Studio API key (for action: "extract")
- *   - GEMINI_MODEL        : Optional primary model (default: "gemini-2.5-flash")
- *   - GEMINI_PRO_MODEL    : Optional escalation model for messy handwriting (default: "gemini-2.5-pro")
- *   - AUTO_PRO_ESCALATION : Optional, set "false" to disable automatic Flash -> Pro retry
- *   - STRICT_JWT_ONLY     : Optional, set "true" to disable legacy API_SECRET fallback
+ *   - API_SECRET                : Shared fallback secret (and fallback JWT signing key if JWT_SECRET unset)
+ *   - JWT_SECRET                : Recommended 32+ char secret for HS256 JWT signing
+ *   - GEMINI_API_KEY            : Optional server fallback key (leave blank or set REQUIRE_DEVICE_GEMINI_KEY=true so every device MUST use its own key)
+ *   - REQUIRE_DEVICE_GEMINI_KEY : Set "true" to enforce that every device supplies its own Gemini API key (protects admin key)
+ *   - GEMINI_MODEL              : Optional primary model (default: "gemini-2.5-flash")
+ *   - GEMINI_PRO_MODEL          : Optional escalation model for messy handwriting (default: "gemini-2.5-pro")
+ *   - AUTO_PRO_ESCALATION       : Optional, set "false" to disable automatic Flash -> Pro retry
+ *   - STRICT_JWT_ONLY           : Optional, set "true" to disable legacy API_SECRET fallback
  */
 
 const HEADERS = [
@@ -422,7 +423,7 @@ function doPost(e) {
 
     switch (payload.action) {
       case 'ping':
-        return handlePing_(props, auth);
+        return handlePing_(payload, props, auth);
       case 'extract':
         return handleExtract_(payload, props);
       case 'sync':
@@ -544,7 +545,7 @@ function authenticateRequest_(payload, props) {
 /**
  * Health check + returns existing school tabs in the workbook (excluding internal _ tabs).
  */
-function handlePing_(props, auth) {
+function handlePing_(payload, props, auth) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const sheets = ss
     .getSheets()
@@ -554,13 +555,19 @@ function handlePing_(props, auth) {
     .filter(function (name) {
       return !isInternalTab_(name);
     });
-  const hasGeminiKey = Boolean((props.getProperty('GEMINI_API_KEY') || '').trim());
+  const requireDeviceKey =
+    (props.getProperty('REQUIRE_DEVICE_GEMINI_KEY') || '').trim().toLowerCase() === 'true';
+  const hasDeviceKey = Boolean(String(payload.geminiApiKey || '').trim());
+  const hasServerKey = Boolean((props.getProperty('GEMINI_API_KEY') || '').trim());
+  const hasGeminiKey = requireDeviceKey ? hasDeviceKey : hasDeviceKey || hasServerKey;
 
   return jsonResponse_({
     ok: true,
     spreadsheetName: ss.getName(),
     sheets: sheets,
     hasGeminiKey: hasGeminiKey,
+    usingDeviceKey: hasDeviceKey,
+    requireDeviceKey: requireDeviceKey,
     authMethod: auth.method,
     authenticatedAs: auth.encoderId,
   });
@@ -569,13 +576,28 @@ function handlePing_(props, auth) {
 /**
  * Calls Gemini Vision API with 4-spot PH handwriting cross-checking
  * and automatic Flash -> Pro escalation for messy/uncertain forms.
+ * Supports strict per-device BYOK so each phone uses its own Gemini API key.
  */
 function handleExtract_(payload, props) {
-  const apiKey = (props.getProperty('GEMINI_API_KEY') || '').trim();
+  const requireDeviceKey =
+    (props.getProperty('REQUIRE_DEVICE_GEMINI_KEY') || '').trim().toLowerCase() === 'true';
+  const deviceKey = String(payload.geminiApiKey || '').trim();
+  const serverKey = (props.getProperty('GEMINI_API_KEY') || '').trim();
+
+  if (requireDeviceKey && !deviceKey) {
+    return jsonResponse_({
+      ok: false,
+      error:
+        'Each device must use its own Gemini API key. Please enter your Gemini API key in Settings.',
+    });
+  }
+
+  const apiKey = deviceKey || serverKey;
   if (!apiKey) {
     return jsonResponse_({
       ok: false,
-      error: 'GEMINI_API_KEY is not set in Apps Script Project Settings -> Script Properties.',
+      error:
+        'No Gemini API key found. Enter your personal Gemini API key in the app Settings tab (aistudio.google.com/apikey).',
     });
   }
 
