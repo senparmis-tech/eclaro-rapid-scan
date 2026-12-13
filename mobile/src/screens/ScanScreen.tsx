@@ -32,6 +32,7 @@ interface ScanScreenProps {
   onChangeBatchLock: (next: BatchLockState) => void;
   onCapturePhoto: (photoUri: string, photoBase64: string) => void;
   onRetryPendingExtractions: () => void;
+  onClearFailedScans: () => void;
   onGoVerify: () => void;
 }
 
@@ -44,6 +45,7 @@ export function ScanScreen({
   onChangeBatchLock,
   onCapturePhoto,
   onRetryPendingExtractions,
+  onClearFailedScans,
   onGoVerify,
 }: ScanScreenProps) {
   const [permission, requestPermission] = useCameraPermissions();
@@ -65,7 +67,9 @@ export function ScanScreen({
   const extractingCount = scanQueue.filter(
     (i) => i.status === 'EXTRACTING' || i.status === 'QUEUED'
   ).length;
-  const failedCount = scanQueue.filter((i) => i.status === 'FAILED').length;
+  const failedItems = scanQueue.filter((i) => i.status === 'FAILED');
+  const failedCount = failedItems.length;
+  const latestError = failedItems[failedItems.length - 1]?.errorMessage || '';
 
   /**
    * Standardizes any captured/imported document image to crisp Ultra-HD JPEG (1600px, 85%)
@@ -249,6 +253,17 @@ export function ScanScreen({
               </TouchableOpacity>
             </View>
           </View>
+
+          {failedCount > 0 && (
+            <View style={styles.errorDetailBox}>
+              <Text style={styles.errorDetailText} numberOfLines={4}>
+                ⚠ {latestError || 'AI extraction failed. Check Settings -> Test Connection.'}
+              </Text>
+              <TouchableOpacity onPress={onClearFailedScans}>
+                <Text style={styles.clearFailedLink}>Clear Failed</Text>
+              </TouchableOpacity>
+            </View>
+          )}
         </View>
 
         {/* ULTRA-HD DOCUMENT SCANNER & GALLERY BATCH IMPORT BAR */}
@@ -661,6 +676,18 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   retryBtnText: { color: '#92400e', fontSize: 12, fontWeight: '700' },
+  errorDetailBox: {
+    marginTop: 8,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderColor: '#fecaca',
+    backgroundColor: '#fef2f2',
+    borderRadius: 8,
+    padding: 8,
+    gap: 6,
+  },
+  errorDetailText: { fontSize: 11, color: '#991b1b', fontWeight: '600', lineHeight: 16 },
+  clearFailedLink: { fontSize: 11, color: '#dc2626', fontWeight: '800', alignSelf: 'flex-end' },
   proScanRow: { flexDirection: 'row', gap: 8 },
   autoDocBtn: {
     flex: 1,

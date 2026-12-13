@@ -429,6 +429,13 @@ function MainApp() {
     });
   };
 
+  const handleClearFailedScans = () => {
+    setScanQueue((prev) => {
+      prev.filter((i) => i.status === 'FAILED').forEach((i) => safeDeletePhoto(i.photoUri));
+      return prev.filter((i) => i.status !== 'FAILED');
+    });
+  };
+
   const handleUpdateRecord = (id: string, data: ReservationData, syncAfterSave: boolean) => {
     const cleaned = normalizeReservation(data);
     rememberRecents(cleaned);
@@ -518,6 +525,7 @@ function MainApp() {
             onChangeBatchLock={setBatchLock}
             onCapturePhoto={handleCapturePhoto}
             onRetryPendingExtractions={() => void handleRetryPendingExtractions()}
+            onClearFailedScans={handleClearFailedScans}
             onGoVerify={() => setActiveTab('verify')}
           />
         )}
