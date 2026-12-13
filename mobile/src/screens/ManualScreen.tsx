@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Keyboard,
@@ -30,6 +30,7 @@ interface ManualScreenProps {
 }
 
 const AGE_CHIPS = ['15', '16', '17', '18'];
+type InputRef = React.ComponentRef<typeof TextInput>;
 
 export function ManualScreen({
   batchLock,
@@ -40,6 +41,21 @@ export function ManualScreen({
   onSaveRecord,
 }: ManualScreenProps) {
   const [form, setForm] = useState<ReservationData>(() => createEmptyReservation(batchLock));
+
+  // Ordered input refs for seamless keyboard Next -> field jump
+  const lastRef = useRef<InputRef>(null);
+  const firstRef = useRef<InputRef>(null);
+  const middleRef = useRef<InputRef>(null);
+  const lrnRef = useRef<InputRef>(null);
+  const ageRef = useRef<InputRef>(null);
+  const fbRef = useRef<InputRef>(null);
+  const emailRef = useRef<InputRef>(null);
+  const studentPhoneRef = useRef<InputRef>(null);
+  const guardianRef = useRef<InputRef>(null);
+  const guardianPhoneRef = useRef<InputRef>(null);
+  const schoolRef = useRef<InputRef>(null);
+  const sectionRef = useRef<InputRef>(null);
+  const adviserRef = useRef<InputRef>(null);
 
   useEffect(() => {
     setForm((prev) => ({
@@ -52,6 +68,39 @@ export function ManualScreen({
 
   const updateField = <K extends keyof ReservationData>(key: K, value: ReservationData[K]) => {
     setForm((prev) => ({ ...prev, [key]: value }));
+  };
+
+  /**
+   * Handles multiline auto-wrapping text inputs while guaranteeing that pressing
+   * Next/Done/Enter on ANY Android keyboard immediately advances to the next field.
+   */
+  const handleWrappedTextChange = (
+    key: keyof ReservationData,
+    raw: string,
+    nextRef?: React.RefObject<InputRef | null>,
+    transform: 'upper' | 'email' = 'upper'
+  ) => {
+    const pressedEnter = raw.includes('\n');
+    const cleaned =
+      transform === 'email'
+        ? raw.replace(/\s+/g, '').toLowerCase()
+        : raw.replace(/\r?\n/g, '').toUpperCase();
+    updateField(key, cleaned as ReservationData[typeof key]);
+    if (pressedEnter) {
+      if (nextRef?.current) {
+        nextRef.current.focus();
+      } else {
+        Keyboard.dismiss();
+      }
+    }
+  };
+
+  const focusNext = (ref?: React.RefObject<InputRef | null>) => {
+    if (ref?.current) {
+      ref.current.focus();
+    } else {
+      Keyboard.dismiss();
+    }
   };
 
   const handleSave = () => {
@@ -70,9 +119,9 @@ export function ManualScreen({
     }
 
     const commit = () => {
-      Keyboard.dismiss();
       onSaveRecord(cleaned);
       setForm(createEmptyReservation(batchLock));
+      setTimeout(() => lastRef.current?.focus(), 120);
     };
 
     if (cleaned.lrn.length === 12 && existingLrns.has(cleaned.lrn)) {
@@ -104,7 +153,7 @@ export function ManualScreen({
         <View style={styles.card}>
           <Text style={styles.title}>Offline Turbo Manual Entry</Text>
           <Text style={styles.subtitle}>
-            Full-width auto-wrapping inputs — works 100% offline.
+            Tap Next/Done on your keyboard to jump smoothly from field to field.
           </Text>
 
           <View style={styles.rowBetween}>
@@ -123,42 +172,54 @@ export function ManualScreen({
           <View>
             <Text style={styles.label}>Last Name *</Text>
             <TextInput
+              ref={lastRef}
               style={styles.input}
               placeholder="DELA CRUZ"
               placeholderTextColor="#94a3b8"
               autoCapitalize="characters"
               multiline
               scrollEnabled={false}
+              returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => focusNext(firstRef)}
               value={form.lastName}
-              onChangeText={(v) => updateField('lastName', v.replace(/\n/g, ' ').toUpperCase())}
+              onChangeText={(v) => handleWrappedTextChange('lastName', v, firstRef)}
             />
           </View>
 
           <View>
             <Text style={styles.label}>First Name *</Text>
             <TextInput
+              ref={firstRef}
               style={styles.input}
               placeholder="JUAN MIGUEL"
               placeholderTextColor="#94a3b8"
               autoCapitalize="characters"
               multiline
               scrollEnabled={false}
+              returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => focusNext(middleRef)}
               value={form.firstName}
-              onChangeText={(v) => updateField('firstName', v.replace(/\n/g, ' ').toUpperCase())}
+              onChangeText={(v) => handleWrappedTextChange('firstName', v, middleRef)}
             />
           </View>
 
           <View>
             <Text style={styles.label}>Middle Name / M.I.</Text>
             <TextInput
+              ref={middleRef}
               style={styles.input}
               placeholder="REYES"
               placeholderTextColor="#94a3b8"
               autoCapitalize="characters"
               multiline
               scrollEnabled={false}
+              returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => focusNext(lrnRef)}
               value={form.middleName}
-              onChangeText={(v) => updateField('middleName', v.replace(/\n/g, ' ').toUpperCase())}
+              onChangeText={(v) => handleWrappedTextChange('middleName', v, lrnRef)}
             />
           </View>
 
@@ -168,11 +229,15 @@ export function ManualScreen({
               <Text style={styles.monoCounter}>{form.lrn.length}/12</Text>
             </View>
             <TextInput
+              ref={lrnRef}
               style={[styles.input, styles.mono]}
               placeholder="136515090123"
               placeholderTextColor="#94a3b8"
               keyboardType="number-pad"
               maxLength={12}
+              returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => focusNext(ageRef)}
               value={form.lrn}
               onChangeText={(v) => updateField('lrn', v.replace(/\D/g, '').slice(0, 12))}
             />
@@ -194,11 +259,15 @@ export function ManualScreen({
                 );
               })}
               <TextInput
+                ref={ageRef}
                 style={[styles.input, styles.ageInput]}
                 keyboardType="number-pad"
                 maxLength={2}
                 placeholder="Age"
                 placeholderTextColor="#94a3b8"
+                returnKeyType="next"
+                submitBehavior="submit"
+                onSubmitEditing={() => focusNext(fbRef)}
                 value={form.age}
                 onChangeText={(v) => updateField('age', v.replace(/\D/g, '').slice(0, 2))}
               />
@@ -208,12 +277,10 @@ export function ManualScreen({
           <View>
             <Text style={styles.label}>Sex</Text>
             <View style={styles.sexRow}>
-              {(
-                [
-                  { val: 'M' as SexValue, label: 'Male (M)' },
-                  { val: 'F' as SexValue, label: 'Female (F)' },
-                ]
-              ).map((item) => {
+              {[
+                { val: 'M' as SexValue, label: 'Male (M)' },
+                { val: 'F' as SexValue, label: 'Female (F)' },
+              ].map((item) => {
                 const active = form.sex === item.val;
                 return (
                   <TouchableOpacity
@@ -239,20 +306,27 @@ export function ManualScreen({
             <View style={styles.rowBetween}>
               <Text style={styles.label}>FB Name</Text>
               <TouchableOpacity
-                onPress={() =>
-                  updateField('fbName', `${form.firstName} ${form.lastName}`.trim().toUpperCase())
-                }
+                onPress={() => {
+                  updateField('fbName', `${form.firstName} ${form.lastName}`.trim().toUpperCase());
+                  focusNext(emailRef);
+                }}
               >
                 <Text style={styles.shortcut}>⚡ Same as Full Name</Text>
               </TouchableOpacity>
             </View>
             <TextInput
+              ref={fbRef}
               style={styles.input}
+              placeholder="JUAN MIGUEL DELA CRUZ"
+              placeholderTextColor="#94a3b8"
               autoCapitalize="characters"
               multiline
               scrollEnabled={false}
+              returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => focusNext(emailRef)}
               value={form.fbName}
-              onChangeText={(v) => updateField('fbName', v.replace(/\n/g, ' ').toUpperCase())}
+              onChangeText={(v) => handleWrappedTextChange('fbName', v, emailRef)}
             />
           </View>
 
@@ -263,30 +337,41 @@ export function ManualScreen({
                 onPress={() => {
                   const base = form.email.trim().toLowerCase();
                   if (base && !base.includes('@')) updateField('email', `${base}@gmail.com`);
+                  focusNext(studentPhoneRef);
                 }}
               >
                 <Text style={styles.shortcut}>⚡ +@gmail.com</Text>
               </TouchableOpacity>
             </View>
             <TextInput
+              ref={emailRef}
               style={styles.input}
               keyboardType="email-address"
               autoCapitalize="none"
               multiline
               scrollEnabled={false}
+              returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => focusNext(studentPhoneRef)}
               placeholder="student@gmail.com"
               placeholderTextColor="#94a3b8"
               value={form.email}
-              onChangeText={(v) => updateField('email', v.replace(/\s+/g, '').toLowerCase())}
+              onChangeText={(v) =>
+                handleWrappedTextChange('email', v, studentPhoneRef, 'email')
+              }
             />
           </View>
 
           <View>
             <Text style={styles.label}>Student's Contact Number</Text>
             <TextInput
+              ref={studentPhoneRef}
               style={[styles.input, styles.mono]}
               keyboardType="phone-pad"
               maxLength={12}
+              returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => focusNext(guardianRef)}
               placeholder="09171234567"
               placeholderTextColor="#94a3b8"
               value={form.studentContact}
@@ -302,14 +387,18 @@ export function ManualScreen({
           <View>
             <Text style={styles.label}>Name of Guardian</Text>
             <TextInput
+              ref={guardianRef}
               style={styles.input}
+              placeholder="MARIA REYES DELA CRUZ"
+              placeholderTextColor="#94a3b8"
               autoCapitalize="characters"
               multiline
               scrollEnabled={false}
+              returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => focusNext(guardianPhoneRef)}
               value={form.guardianName}
-              onChangeText={(v) =>
-                updateField('guardianName', v.replace(/\n/g, ' ').toUpperCase())
-              }
+              onChangeText={(v) => handleWrappedTextChange('guardianName', v, guardianPhoneRef)}
             />
           </View>
 
@@ -317,15 +406,22 @@ export function ManualScreen({
             <View style={styles.rowBetween}>
               <Text style={styles.label}>Guardian's Contact Number</Text>
               <TouchableOpacity
-                onPress={() => updateField('guardianContact', form.studentContact)}
+                onPress={() => {
+                  updateField('guardianContact', form.studentContact);
+                  focusNext(schoolRef);
+                }}
               >
                 <Text style={styles.shortcut}>⚡ Same as Student #</Text>
               </TouchableOpacity>
             </View>
             <TextInput
+              ref={guardianPhoneRef}
               style={[styles.input, styles.mono]}
               keyboardType="phone-pad"
               maxLength={12}
+              returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => focusNext(schoolRef)}
               placeholder="09189876543"
               placeholderTextColor="#94a3b8"
               value={form.guardianContact}
@@ -367,12 +463,18 @@ export function ManualScreen({
               })}
             </ScrollView>
             <TextInput
+              ref={schoolRef}
               style={styles.input}
+              placeholder="BAGONG SILANGAN HIGH SCHOOL"
+              placeholderTextColor="#94a3b8"
               autoCapitalize="characters"
               multiline
               scrollEnabled={false}
+              returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => focusNext(sectionRef)}
               value={form.schoolName}
-              onChangeText={(v) => updateField('schoolName', v.replace(/\n/g, ' ').toUpperCase())}
+              onChangeText={(v) => handleWrappedTextChange('schoolName', v, sectionRef)}
             />
           </View>
 
@@ -402,16 +504,18 @@ export function ManualScreen({
               </ScrollView>
             )}
             <TextInput
+              ref={sectionRef}
               style={styles.input}
               autoCapitalize="characters"
               multiline
               scrollEnabled={false}
+              returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => focusNext(adviserRef)}
               placeholder="10 - DIGNITY"
               placeholderTextColor="#94a3b8"
               value={form.gradeSection}
-              onChangeText={(v) =>
-                updateField('gradeSection', v.replace(/\n/g, ' ').toUpperCase())
-              }
+              onChangeText={(v) => handleWrappedTextChange('gradeSection', v, adviserRef)}
             />
           </View>
 
@@ -448,14 +552,18 @@ export function ManualScreen({
               </ScrollView>
             )}
             <TextInput
+              ref={adviserRef}
               style={styles.input}
+              placeholder="MARIA SANTOS"
+              placeholderTextColor="#94a3b8"
               autoCapitalize="characters"
               multiline
               scrollEnabled={false}
+              returnKeyType="done"
+              submitBehavior="blurAndSubmit"
+              onSubmitEditing={() => Keyboard.dismiss()}
               value={form.adviserName}
-              onChangeText={(v) =>
-                updateField('adviserName', v.replace(/\n/g, ' ').toUpperCase())
-              }
+              onChangeText={(v) => handleWrappedTextChange('adviserName', v)}
             />
           </View>
 
@@ -496,13 +604,16 @@ const styles = StyleSheet.create({
   },
   title: { fontSize: 16, fontWeight: '800', color: '#0f172a' },
   subtitle: { fontSize: 12, color: '#64748b' },
-  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
-  ageSexRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, alignItems: 'flex-end' },
+  rowBetween: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 8,
+  },
   label: { fontSize: 12, fontWeight: '700', color: '#475569', marginBottom: 4 },
   labelBold: { fontSize: 13, fontWeight: '700', color: '#0f172a', flex: 1 },
   monoCounter: { fontSize: 12, fontFamily: 'monospace', color: '#64748b', fontWeight: '700' },
   shortcut: { fontSize: 12, fontWeight: '700', color: '#1d4ed8' },
-  flex1: { flex: 1 },
   input: {
     backgroundColor: '#f8fafc',
     borderWidth: 1,

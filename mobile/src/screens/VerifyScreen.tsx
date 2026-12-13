@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Image,
@@ -36,6 +36,7 @@ interface VerifyScreenProps {
 }
 
 const AGE_CHIPS = ['15', '16', '17', '18'];
+type InputRef = React.ComponentRef<typeof TextInput>;
 
 export function VerifyScreen({
   readyItems,
@@ -53,6 +54,39 @@ export function VerifyScreen({
   const [form, setForm] = useState<ReservationData | null>(current ? current.extracted : null);
   const [zoomVisible, setZoomVisible] = useState(false);
   const [keyboardOpen, setKeyboardOpen] = useState(false);
+
+  const firstRef = useRef<InputRef>(null);
+  const middleRef = useRef<InputRef>(null);
+  const lrnRef = useRef<InputRef>(null);
+  const ageRef = useRef<InputRef>(null);
+  const fbRef = useRef<InputRef>(null);
+  const emailRef = useRef<InputRef>(null);
+  const studentPhoneRef = useRef<InputRef>(null);
+  const guardianRef = useRef<InputRef>(null);
+  const guardianPhoneRef = useRef<InputRef>(null);
+  const schoolRef = useRef<InputRef>(null);
+  const sectionRef = useRef<InputRef>(null);
+  const adviserRef = useRef<InputRef>(null);
+
+  const focusNext = (ref?: React.RefObject<InputRef | null>) => {
+    if (ref?.current) ref.current.focus();
+    else Keyboard.dismiss();
+  };
+
+  const handleWrappedTextChange = (
+    key: keyof ReservationData,
+    raw: string,
+    nextRef?: React.RefObject<InputRef | null>,
+    transform: 'upper' | 'email' = 'upper'
+  ) => {
+    const pressedEnter = raw.includes('\n');
+    const cleaned =
+      transform === 'email'
+        ? raw.replace(/\s+/g, '').toLowerCase()
+        : raw.replace(/\r?\n/g, '').toUpperCase();
+    updateField(key, cleaned as ReservationData[typeof key]);
+    if (pressedEnter) focusNext(nextRef);
+  };
 
   const photoHeight = keyboardOpen
     ? 86
@@ -209,32 +243,43 @@ export function VerifyScreen({
               autoCapitalize="characters"
               multiline
               scrollEnabled={false}
+              returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => focusNext(firstRef)}
               value={form.lastName}
-              onChangeText={(v) => updateField('lastName', v.replace(/\n/g, ' ').toUpperCase())}
+              onChangeText={(v) => handleWrappedTextChange('lastName', v, firstRef)}
             />
           </View>
 
           <View>
             <Text style={styles.label}>First Name *</Text>
             <TextInput
+              ref={firstRef}
               style={[styles.input, isFlagged('firstName') && styles.flaggedInput]}
               autoCapitalize="characters"
               multiline
               scrollEnabled={false}
+              returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => focusNext(middleRef)}
               value={form.firstName}
-              onChangeText={(v) => updateField('firstName', v.replace(/\n/g, ' ').toUpperCase())}
+              onChangeText={(v) => handleWrappedTextChange('firstName', v, middleRef)}
             />
           </View>
 
           <View>
             <Text style={styles.label}>Middle Name / M.I.</Text>
             <TextInput
+              ref={middleRef}
               style={[styles.input, isFlagged('middleName') && styles.flaggedInput]}
               autoCapitalize="characters"
               multiline
               scrollEnabled={false}
+              returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => focusNext(lrnRef)}
               value={form.middleName}
-              onChangeText={(v) => updateField('middleName', v.replace(/\n/g, ' ').toUpperCase())}
+              onChangeText={(v) => handleWrappedTextChange('middleName', v, lrnRef)}
             />
           </View>
 
@@ -244,9 +289,13 @@ export function VerifyScreen({
               <Text style={styles.monoCounter}>{form.lrn.replace(/\D/g, '').length}/12</Text>
             </View>
             <TextInput
+              ref={lrnRef}
               style={[styles.input, styles.mono, isFlagged('lrn') && styles.flaggedInput]}
               keyboardType="number-pad"
               maxLength={12}
+              returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => focusNext(ageRef)}
               value={form.lrn}
               onChangeText={(v) => updateField('lrn', v.replace(/\D/g, '').slice(0, 12))}
             />
@@ -268,11 +317,15 @@ export function VerifyScreen({
                 );
               })}
               <TextInput
+                ref={ageRef}
                 style={[styles.input, styles.ageInput]}
                 keyboardType="number-pad"
                 maxLength={2}
                 placeholder="Age"
                 placeholderTextColor="#94a3b8"
+                returnKeyType="next"
+                submitBehavior="submit"
+                onSubmitEditing={() => focusNext(fbRef)}
                 value={form.age}
                 onChangeText={(v) => updateField('age', v.replace(/\D/g, '').slice(0, 2))}
               />
@@ -321,12 +374,16 @@ export function VerifyScreen({
               </TouchableOpacity>
             </View>
             <TextInput
+              ref={fbRef}
               style={[styles.input, isFlagged('fbName') && styles.flaggedInput]}
               autoCapitalize="characters"
               multiline
               scrollEnabled={false}
+              returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => focusNext(emailRef)}
               value={form.fbName}
-              onChangeText={(v) => updateField('fbName', v.replace(/\n/g, ' ').toUpperCase())}
+              onChangeText={(v) => handleWrappedTextChange('fbName', v, emailRef)}
             />
           </View>
 
@@ -345,19 +402,24 @@ export function VerifyScreen({
               </TouchableOpacity>
             </View>
             <TextInput
+              ref={emailRef}
               style={[styles.input, isFlagged('email') && styles.flaggedInput]}
               keyboardType="email-address"
               autoCapitalize="none"
               multiline
               scrollEnabled={false}
+              returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => focusNext(studentPhoneRef)}
               value={form.email}
-              onChangeText={(v) => updateField('email', v.replace(/\s+/g, '').toLowerCase())}
+              onChangeText={(v) => handleWrappedTextChange('email', v, studentPhoneRef, 'email')}
             />
           </View>
 
           <View>
             <Text style={styles.label}>Student's Contact Number</Text>
             <TextInput
+              ref={studentPhoneRef}
               style={[
                 styles.input,
                 styles.mono,
@@ -365,6 +427,9 @@ export function VerifyScreen({
               ]}
               keyboardType="phone-pad"
               maxLength={12}
+              returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => focusNext(guardianRef)}
               value={form.studentContact}
               onChangeText={(v) => updateField('studentContact', v.replace(/\D/g, ''))}
             />
@@ -378,14 +443,16 @@ export function VerifyScreen({
           <View>
             <Text style={styles.label}>Name of Guardian</Text>
             <TextInput
+              ref={guardianRef}
               style={[styles.input, isFlagged('guardianName') && styles.flaggedInput]}
               autoCapitalize="characters"
               multiline
               scrollEnabled={false}
+              returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => focusNext(guardianPhoneRef)}
               value={form.guardianName}
-              onChangeText={(v) =>
-                updateField('guardianName', v.replace(/\n/g, ' ').toUpperCase())
-              }
+              onChangeText={(v) => handleWrappedTextChange('guardianName', v, guardianPhoneRef)}
             />
           </View>
 
@@ -399,6 +466,7 @@ export function VerifyScreen({
               </TouchableOpacity>
             </View>
             <TextInput
+              ref={guardianPhoneRef}
               style={[
                 styles.input,
                 styles.mono,
@@ -406,6 +474,9 @@ export function VerifyScreen({
               ]}
               keyboardType="phone-pad"
               maxLength={12}
+              returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => focusNext(schoolRef)}
               value={form.guardianContact}
               onChangeText={(v) => updateField('guardianContact', v.replace(/\D/g, ''))}
             />
@@ -447,12 +518,16 @@ export function VerifyScreen({
               })}
             </ScrollView>
             <TextInput
+              ref={schoolRef}
               style={styles.input}
               autoCapitalize="characters"
               multiline
               scrollEnabled={false}
+              returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => focusNext(sectionRef)}
               value={form.schoolName}
-              onChangeText={(v) => updateField('schoolName', v.replace(/\n/g, ' ').toUpperCase())}
+              onChangeText={(v) => handleWrappedTextChange('schoolName', v, sectionRef)}
             />
             {current.aiDetected?.schoolName &&
               current.aiDetected.schoolName !== form.schoolName.trim().toUpperCase() && (
@@ -493,14 +568,16 @@ export function VerifyScreen({
               </ScrollView>
             )}
             <TextInput
+              ref={sectionRef}
               style={styles.input}
               autoCapitalize="characters"
               multiline
               scrollEnabled={false}
+              returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => focusNext(adviserRef)}
               value={form.gradeSection}
-              onChangeText={(v) =>
-                updateField('gradeSection', v.replace(/\n/g, ' ').toUpperCase())
-              }
+              onChangeText={(v) => handleWrappedTextChange('gradeSection', v, adviserRef)}
             />
             {current.aiDetected?.gradeSection &&
               current.aiDetected.gradeSection !== form.gradeSection.trim().toUpperCase() && (
@@ -548,14 +625,16 @@ export function VerifyScreen({
               </ScrollView>
             )}
             <TextInput
+              ref={adviserRef}
               style={styles.input}
               autoCapitalize="characters"
               multiline
               scrollEnabled={false}
+              returnKeyType="done"
+              submitBehavior="blurAndSubmit"
+              onSubmitEditing={() => Keyboard.dismiss()}
               value={form.adviserName}
-              onChangeText={(v) =>
-                updateField('adviserName', v.replace(/\n/g, ' ').toUpperCase())
-              }
+              onChangeText={(v) => handleWrappedTextChange('adviserName', v)}
             />
             {current.aiDetected?.adviserName &&
               current.aiDetected.adviserName !== form.adviserName.trim().toUpperCase() && (
