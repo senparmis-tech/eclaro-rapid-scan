@@ -2,7 +2,7 @@
   "expo": {
     "name": "Eclaro Rapid Scan",
     "slug": "eclaro-rapid-scan",
-    "version": "1.0.0",
+    "version": "1.4.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
@@ -11,11 +11,7 @@
     },
     "android": {
       "package": "com.eclaroacademy.rapidscan",
-      "permissions": [
-        "CAMERA",
-        "android.permission.CAMERA",
-        "android.permission.RECORD_AUDIO"
-      ],
+      "permissions": ["CAMERA"],
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -34,13 +30,13 @@
         {
           "cameraPermission": "Allow Eclaro Rapid Scan to take photos of student reservation forms for AI encoding."
         }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow Eclaro Rapid Scan to import reservation form photos from your gallery."
+        }
       ]
-    ],
-    "extra": {
-      "eas": {
-        "projectId": "50dc1581-b5dd-45d1-b150-cc506dbffa63"
-      }
-    },
-    "owner": "tevvvvvvv"
+    ]
   }
 }

@@ -14,6 +14,13 @@ import {
 } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as ImageManipulator from 'expo-image-manipulator';
+import * as ImagePicker from 'expo-image-picker';
+import * as Haptics from 'expo-haptics';
+import { Ionicons } from '@expo/vector-icons';
+import DocumentScanner, {
+  ResponseType,
+  ScanDocumentResponseStatus,
+} from 'react-native-document-scanner-plugin';
 import { BatchLockState, ScannedFormItem } from '../types/reservation';
 
 interface ScanScreenProps {
@@ -41,6 +48,10 @@ export function ScanScreen({
 }: ScanScreenProps) {
   const [permission, requestPermission] = useCameraPermissions();
   const [capturing, setCapturing] = useState(false);
+  const [scanningDocs, setScanningDocs] = useState(false);
+  const [importingGallery, setImportingGallery] = useState(false);
+  const [torchOn, setTorchOn] = useState(false);
+  const [autoCropFrame, setAutoCropFrame] = useState(true);
   const [showCustomSchool, setShowCustomSchool] = useState(false);
   const cameraRef = useRef<CameraView | null>(null);
 
@@ -50,33 +61,139 @@ export function ScanScreen({
   ).length;
   const failedCount = scanQueue.filter((i) => i.status === 'FAILED').length;
 
+  /**
+   * Standardizes any captured/imported document image to crisp Ultra-HD JPEG (1600px, 85%)
+   * so small handwritten digits stay razor-sharp for Gemini Vision while keeping uploads fast.
+   */
+  const optimizeAndEnqueue = async (
+    uri: string,
+    cropBounds?: { originX: number; originY: number; width: number; height: number }
+  ) => {
+    const actions: ImageManipulator.Action[] = [];
+    if (cropBounds) {
+      actions.push({ crop: cropBounds });
+    }
+    actions.push({ resize: { width: 1600 } });
+
+    const manipulated = await ImageManipulator.manipulateAsync(uri, actions, {
+      compress: 0.85,
+      format: ImageManipulator.SaveFormat.JPEG,
+      base64: true,
+    });
+
+    if (manipulated.base64) {
+      onCapturePhoto(manipulated.uri, manipulated.base64);
+    }
+  };
+
+  /**
+   * Option A: Google ML Kit Auto-Edge Document Scanner
+   * Live blue paper frame detection, automatic perspective deskew, shadow cleanup, and multi-page sweep.
+   */
+  const handleAutoDocumentScan = async () => {
+    if (scanningDocs) return;
+    try {
+      setScanningDocs(true);
+      const { scannedImages, status } = await DocumentScanner.scanDocument({
+        maxNumDocuments: 25,
+        croppedImageQuality: 92,
+        responseType: ResponseType.ImageFilePath,
+      });
+
+      if (status === ScanDocumentResponseStatus.Cancel) {
+        return;
+      }
+
+      if (scannedImages && scannedImages.length > 0) {
+        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        for (const imgPath of scannedImages) {
+          const normalizedUri = imgPath.startsWith('file://') ? imgPath : `file://${imgPath}`;
+          await optimizeAndEnqueue(normalizedUri);
+        }
+      }
+    } catch (err) {
+      Alert.alert(
+        'Auto-Edge Scanner Unavailable',
+        err instanceof Error
+          ? `${err.message}\n\nTip: Use the built-in Framed HD Camera below or Gallery Import.`
+          : 'Could not launch ML Kit Document Scanner. Use the built-in camera below.'
+      );
+    } finally {
+      setScanningDocs(false);
+    }
+  };
+
+  /**
+   * Option B: Gallery Multi-Photo Batch Import (works great with vivo's native Ultra HD Document photos!)
+   */
+  const handleGalleryImport = async () => {
+    if (importingGallery) return;
+    try {
+      setImportingGallery(true);
+      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!perm.granted) {
+        Alert.alert('Permission Needed', 'Allow photo library access to import form photos.');
+        return;
+      }
+
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsMultipleSelection: true,
+        selectionLimit: 30,
+        quality: 0.92,
+      });
+
+      if (result.canceled || !result.assets || result.assets.length === 0) {
+        return;
+      }
+
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      for (const asset of result.assets) {
+        if (asset.uri) {
+          await optimizeAndEnqueue(asset.uri);
+        }
+      }
+    } catch (err) {
+      Alert.alert(
+        'Gallery Import Error',
+        err instanceof Error ? err.message : 'Failed to import selected photos.'
+      );
+    } finally {
+      setImportingGallery(false);
+    }
+  };
+
+  /**
+   * Option C: Built-In Framed HD Camera with optional Auto-Crop to the green guide rectangle
+   */
   const handleSnap = async () => {
     if (!cameraRef.current || capturing) return;
     try {
       setCapturing(true);
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
       const photo = await cameraRef.current.takePictureAsync({
-        quality: 0.85,
+        quality: 0.92,
         skipProcessing: false,
       });
       if (!photo?.uri) return;
 
-      // Compress to ~150KB JPEG for fast Gemini Vision upload even on mobile data
-      const manipulated = await ImageManipulator.manipulateAsync(
-        photo.uri,
-        [{ resize: { width: 1200 } }],
-        {
-          compress: 0.72,
-          format: ImageManipulator.SaveFormat.JPEG,
-          base64: true,
-        }
-      );
+      let cropBounds:
+        | { originX: number; originY: number; width: number; height: number }
+        | undefined;
 
-      if (!manipulated.base64) {
-        Alert.alert('Capture Error', 'Could not read image data. Please try again.');
-        return;
+      // Auto-crop tightly to the inner green paper guide frame (trims 6% margin around desk)
+      if (autoCropFrame && photo.width && photo.height) {
+        const padX = Math.round(photo.width * 0.05);
+        const padY = Math.round(photo.height * 0.05);
+        cropBounds = {
+          originX: padX,
+          originY: padY,
+          width: Math.max(100, photo.width - padX * 2),
+          height: Math.max(100, photo.height - padY * 2),
+        };
       }
 
-      onCapturePhoto(manipulated.uri, manipulated.base64);
+      await optimizeAndEnqueue(photo.uri, cropBounds);
     } catch (err) {
       Alert.alert(
         'Camera Error',
@@ -90,7 +207,7 @@ export function ScanScreen({
   return (
     <KeyboardAvoidingView
       style={styles.container}
-      behavior={Platform.OS === 'ios' ? 'padding' : 'padding'}
+      behavior="padding"
       keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 80}
     >
       <ScrollView
@@ -98,7 +215,7 @@ export function ScanScreen({
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
       >
-        {/* TOP: Live AI Extraction Queue Bar (always visible while snapping!) */}
+        {/* TOP: Live AI Extraction Queue Bar */}
         <View style={styles.statusCard}>
           <View style={styles.rowBetween}>
             <View style={styles.flex1}>
@@ -128,7 +245,43 @@ export function ScanScreen({
           </View>
         </View>
 
-        {/* Camera Viewfinder */}
+        {/* ULTRA-HD DOCUMENT SCANNER & GALLERY BATCH IMPORT BAR */}
+        <View style={styles.proScanRow}>
+          <TouchableOpacity
+            style={[styles.autoDocBtn, scanningDocs && styles.disabledBtn]}
+            disabled={scanningDocs}
+            onPress={handleAutoDocumentScan}
+          >
+            {scanningDocs ? (
+              <ActivityIndicator color="#ffffff" size="small" />
+            ) : (
+              <>
+                <Ionicons name="scan-outline" size={18} color="#ffffff" />
+                <View style={styles.flex1}>
+                  <Text style={styles.autoDocTitle}>Auto-Edge Doc Scan (HD)</Text>
+                  <Text style={styles.autoDocSub}>Auto-crops form • Multi-page sweep</Text>
+                </View>
+              </>
+            )}
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[styles.galleryBtn, importingGallery && styles.disabledBtn]}
+            disabled={importingGallery}
+            onPress={handleGalleryImport}
+          >
+            {importingGallery ? (
+              <ActivityIndicator color="#1d4ed8" size="small" />
+            ) : (
+              <>
+                <Ionicons name="images-outline" size={18} color="#1d4ed8" />
+                <Text style={styles.galleryBtnText}>Gallery</Text>
+              </>
+            )}
+          </TouchableOpacity>
+        </View>
+
+        {/* Built-in Framed HD Camera Viewfinder */}
         <View style={styles.cameraBox}>
           {!permission ? (
             <View style={styles.permissionBox}>
@@ -146,15 +299,49 @@ export function ScanScreen({
             </View>
           ) : (
             <View style={styles.cameraWrapper}>
-              <CameraView ref={cameraRef} style={styles.camera} facing="back" />
+              <CameraView
+                ref={cameraRef}
+                style={styles.camera}
+                facing="back"
+                enableTorch={torchOn}
+              />
+
+              {/* Top camera controls: Torch + Auto-Crop */}
+              <View style={styles.cameraTopControls}>
+                <TouchableOpacity
+                  style={[styles.camChip, torchOn && styles.camChipActive]}
+                  onPress={() => setTorchOn((v) => !v)}
+                >
+                  <Ionicons
+                    name={torchOn ? 'flash' : 'flash-off-outline'}
+                    size={14}
+                    color={torchOn ? '#0f172a' : '#ffffff'}
+                  />
+                  <Text style={[styles.camChipText, torchOn && styles.camChipTextActive]}>
+                    {torchOn ? 'Light ON' : 'Light'}
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[styles.camChip, autoCropFrame && styles.camChipGreen]}
+                  onPress={() => setAutoCropFrame((v) => !v)}
+                >
+                  <Ionicons name="crop-outline" size={14} color="#ffffff" />
+                  <Text style={styles.camChipText}>
+                    {autoCropFrame ? 'Auto-Crop HD' : 'Full Frame'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              {/* Paper Alignment Frame Overlay */}
               <View pointerEvents="none" style={styles.frameOverlay}>
-                <Text style={styles.frameHint}>Align full Reservation Form inside frame</Text>
+                <Text style={styles.frameHint}>Fit Reservation Form inside green frame</Text>
               </View>
             </View>
           )}
         </View>
 
-        {/* Big Snap Shutter Button */}
+        {/* Built-in Camera Shutter Button */}
         <TouchableOpacity
           style={[styles.shutterBtn, (!permission?.granted || capturing) && styles.disabledBtn]}
           disabled={!permission?.granted || capturing}
@@ -163,11 +350,14 @@ export function ScanScreen({
           {capturing ? (
             <ActivityIndicator color="#ffffff" />
           ) : (
-            <Text style={styles.shutterBtnText}>📷 Snap Form</Text>
+            <View style={styles.shutterInner}>
+              <Ionicons name="camera" size={20} color="#ffffff" />
+              <Text style={styles.shutterBtnText}>Quick Snap Framed HD</Text>
+            </View>
           )}
         </TouchableOpacity>
 
-        {/* Classroom Batch Lock Card with Recent School / Section / Adviser 1-Tap Chips */}
+        {/* Classroom Batch Lock Card (upgraded further in Step 3!) */}
         <View style={styles.card}>
           <View style={styles.rowBetween}>
             <Text style={styles.cardTitle}>Classroom Batch Lock</Text>
@@ -180,7 +370,6 @@ export function ScanScreen({
             </View>
           </View>
 
-          {/* Recent Schools */}
           <Text style={styles.sectionLabel}>Recent Schools (1-Tap)</Text>
           <ScrollView
             horizontal
@@ -225,7 +414,6 @@ export function ScanScreen({
             />
           )}
 
-          {/* Grade / Section + Recent Chips */}
           <View>
             <Text style={styles.sectionLabel}>Grade / Section</Text>
             {recentSections.length > 0 && (
@@ -260,7 +448,6 @@ export function ScanScreen({
             />
           </View>
 
-          {/* Adviser + Recent Adviser Chips */}
           <View>
             <Text style={styles.sectionLabel}>Name of Adviser</Text>
             {recentAdvisers.length > 0 && (
@@ -332,6 +519,30 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   retryBtnText: { color: '#92400e', fontSize: 12, fontWeight: '700' },
+  proScanRow: { flexDirection: 'row', gap: 8 },
+  autoDocBtn: {
+    flex: 1,
+    backgroundColor: '#0f766e',
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  autoDocTitle: { color: '#ffffff', fontSize: 13, fontWeight: '800' },
+  autoDocSub: { color: '#ccfbf1', fontSize: 11, marginTop: 1 },
+  galleryBtn: {
+    backgroundColor: '#ffffff',
+    borderWidth: 1.5,
+    borderColor: '#93c5fd',
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 2,
+  },
+  galleryBtnText: { color: '#1d4ed8', fontSize: 11, fontWeight: '800' },
   card: {
     backgroundColor: '#ffffff',
     borderRadius: 14,
@@ -375,7 +586,7 @@ const styles = StyleSheet.create({
     color: '#0f172a',
   },
   cameraBox: {
-    height: 330,
+    height: 335,
     borderRadius: 16,
     overflow: 'hidden',
     backgroundColor: '#0f172a',
@@ -384,18 +595,43 @@ const styles = StyleSheet.create({
   },
   cameraWrapper: { flex: 1, position: 'relative' },
   camera: { flex: 1 },
+  cameraTopControls: {
+    position: 'absolute',
+    top: 10,
+    left: 10,
+    right: 10,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    zIndex: 10,
+  },
+  camChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: 'rgba(15, 23, 42, 0.72)',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+  },
+  camChipActive: { backgroundColor: '#fde047' },
+  camChipGreen: { backgroundColor: 'rgba(22, 163, 74, 0.85)' },
+  camChipText: { color: '#ffffff', fontSize: 11, fontWeight: '700' },
+  camChipTextActive: { color: '#0f172a' },
   frameOverlay: {
     position: 'absolute',
-    inset: 16,
+    top: 42,
+    bottom: 14,
+    left: 16,
+    right: 16,
     borderWidth: 2,
-    borderColor: 'rgba(34, 197, 94, 0.85)',
+    borderColor: 'rgba(34, 197, 94, 0.9)',
     borderRadius: 12,
     justifyContent: 'flex-end',
     alignItems: 'center',
     paddingBottom: 8,
   },
   frameHint: {
-    backgroundColor: 'rgba(15, 23, 42, 0.72)',
+    backgroundColor: 'rgba(15, 23, 42, 0.75)',
     color: '#ffffff',
     fontSize: 11,
     fontWeight: '600',
@@ -419,6 +655,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  shutterInner: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   shutterBtnText: { color: '#ffffff', fontSize: 15, fontWeight: '700' },
   disabledBtn: { opacity: 0.5 },
   primaryBtn: {
