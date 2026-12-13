@@ -158,6 +158,7 @@ export function SettingsScreen({ settings, onUpdateSettings }: SettingsScreenPro
             <TextInput
               style={styles.input}
               placeholder="https://script.google.com/macros/s/.../exec"
+              placeholderTextColor="#94a3b8"
               autoCapitalize="none"
               autoCorrect={false}
               value={settings.webAppUrl}
@@ -187,6 +188,7 @@ export function SettingsScreen({ settings, onUpdateSettings }: SettingsScreenPro
                   <TextInput
                     style={styles.input}
                     placeholder="ENCODER-01"
+                    placeholderTextColor="#94a3b8"
                     autoCapitalize="characters"
                     value={settings.encoderName}
                     onChangeText={(encoderName) =>
@@ -199,6 +201,7 @@ export function SettingsScreen({ settings, onUpdateSettings }: SettingsScreenPro
                   <TextInput
                     style={styles.input}
                     placeholder="1234"
+                    placeholderTextColor="#94a3b8"
                     keyboardType="number-pad"
                     secureTextEntry
                     value={pin}
@@ -236,6 +239,7 @@ export function SettingsScreen({ settings, onUpdateSettings }: SettingsScreenPro
               <TextInput
                 style={styles.input}
                 placeholder="eclaro-shs-2026-sync"
+                placeholderTextColor="#94a3b8"
                 autoCapitalize="none"
                 autoCorrect={false}
                 secureTextEntry

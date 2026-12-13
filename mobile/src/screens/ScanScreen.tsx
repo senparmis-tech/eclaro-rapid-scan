@@ -457,6 +457,7 @@ export function ScanScreen({
                   <TextInput
                     style={styles.input}
                     placeholder="NEW SCHOOL NAME (AUTO-CREATES TAB)"
+                    placeholderTextColor="#94a3b8"
                     autoCapitalize="characters"
                     multiline
                     scrollEnabled={false}
@@ -529,6 +530,7 @@ export function ScanScreen({
                 <TextInput
                   style={styles.input}
                   placeholder="e.g. 10 - DIGNITY"
+                  placeholderTextColor="#94a3b8"
                   autoCapitalize="characters"
                   value={batchLock.gradeSection}
                   onChangeText={(text) =>
@@ -595,6 +597,7 @@ export function ScanScreen({
                 <TextInput
                   style={styles.input}
                   placeholder="ADVISER NAME"
+                  placeholderTextColor="#94a3b8"
                   autoCapitalize="characters"
                   value={batchLock.adviserName}
                   onChangeText={(text) =>

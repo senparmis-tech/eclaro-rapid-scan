@@ -252,49 +252,55 @@ export function VerifyScreen({
             />
           </View>
 
-          <View style={styles.ageSexRow}>
-            <View style={styles.flex1}>
-              <Text style={styles.label}>Age (1-Tap)</Text>
-              <View style={styles.chipRow}>
-                {AGE_CHIPS.map((age) => {
-                  const active = form.age === age;
-                  return (
-                    <TouchableOpacity
-                      key={age}
-                      style={[styles.chip, active && styles.chipActive]}
-                      onPress={() => updateField('age', age)}
-                    >
-                      <Text style={[styles.chipText, active && styles.chipTextActive]}>{age}</Text>
-                    </TouchableOpacity>
-                  );
-                })}
-                <TextInput
-                  style={[styles.input, styles.ageInput]}
-                  keyboardType="number-pad"
-                  maxLength={2}
-                  placeholder=".."
-                  value={form.age}
-                  onChangeText={(v) => updateField('age', v.replace(/\D/g, '').slice(0, 2))}
-                />
-              </View>
+          <View>
+            <Text style={styles.label}>Age (1-Tap or Type)</Text>
+            <View style={styles.chipRow}>
+              {AGE_CHIPS.map((age) => {
+                const active = form.age === age;
+                return (
+                  <TouchableOpacity
+                    key={age}
+                    style={[styles.ageChip, active && styles.chipActive]}
+                    onPress={() => updateField('age', age)}
+                  >
+                    <Text style={[styles.chipText, active && styles.chipTextActive]}>{age}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+              <TextInput
+                style={[styles.input, styles.ageInput]}
+                keyboardType="number-pad"
+                maxLength={2}
+                placeholder="Age"
+                placeholderTextColor="#94a3b8"
+                value={form.age}
+                onChangeText={(v) => updateField('age', v.replace(/\D/g, '').slice(0, 2))}
+              />
             </View>
+          </View>
 
-            <View>
-              <Text style={styles.label}>Sex</Text>
-              <View style={styles.chipRow}>
-                {(['M', 'F'] as SexValue[]).map((sx) => {
-                  const active = form.sex === sx;
-                  return (
-                    <TouchableOpacity
-                      key={sx}
-                      style={[styles.chip, active && styles.chipActive]}
-                      onPress={() => updateField('sex', sx)}
-                    >
-                      <Text style={[styles.chipText, active && styles.chipTextActive]}>{sx}</Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
+          <View>
+            <Text style={styles.label}>Sex</Text>
+            <View style={styles.sexRow}>
+              {(
+                [
+                  { val: 'M' as SexValue, label: 'Male (M)' },
+                  { val: 'F' as SexValue, label: 'Female (F)' },
+                ]
+              ).map((item) => {
+                const active = form.sex === item.val;
+                return (
+                  <TouchableOpacity
+                    key={item.val}
+                    style={[styles.sexBtn, active && styles.chipActive]}
+                    onPress={() => updateField('sex', item.val)}
+                  >
+                    <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                      {item.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
             </View>
           </View>
         </View>
@@ -713,19 +719,32 @@ const styles = StyleSheet.create({
     backgroundColor: '#fffbeb',
   },
   mono: { fontFamily: 'monospace', letterSpacing: 0.5 },
-  chipRow: { flexDirection: 'row', gap: 6, alignItems: 'center' },
-  chip: {
-    paddingHorizontal: 12,
-    paddingVertical: 10,
+  chipRow: { flexDirection: 'row', gap: 8, alignItems: 'center' },
+  ageChip: {
+    flex: 1,
+    paddingVertical: 11,
     borderRadius: 10,
     backgroundColor: '#f8fafc',
     borderWidth: 1,
     borderColor: '#cbd5e1',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sexRow: { flexDirection: 'row', gap: 10 },
+  sexBtn: {
+    flex: 1,
+    paddingVertical: 12,
+    borderRadius: 10,
+    backgroundColor: '#f8fafc',
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   chipActive: { backgroundColor: '#1d4ed8', borderColor: '#1d4ed8' },
-  chipText: { fontSize: 13, fontWeight: '700', color: '#334155' },
+  chipText: { fontSize: 14, fontWeight: '700', color: '#334155' },
   chipTextActive: { color: '#ffffff' },
-  ageInput: { width: 52, minHeight: 42, textAlign: 'center', paddingHorizontal: 4 },
+  ageInput: { flex: 1.2, minHeight: 44, textAlign: 'center', paddingHorizontal: 6 },
   recentRow: { flexDirection: 'row', marginBottom: 6 },
   recentPill: {
     paddingHorizontal: 11,

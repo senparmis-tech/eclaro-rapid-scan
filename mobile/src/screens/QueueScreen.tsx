@@ -474,48 +474,63 @@ export function QueueScreen({
                     />
                   </View>
 
-                  <View style={styles.twoCol}>
-                    <View style={styles.flex1}>
-                      <Text style={styles.editLabel}>Age</Text>
-                      <View style={styles.chipRow}>
-                        {AGE_CHIPS.map((a) => (
-                          <TouchableOpacity
-                            key={a}
-                            style={[styles.chip, editForm.age === a && styles.chipActive]}
-                            onPress={() => updateEditField('age', a)}
+                  <View>
+                    <Text style={styles.editLabel}>Age</Text>
+                    <View style={styles.chipRow}>
+                      {AGE_CHIPS.map((a) => (
+                        <TouchableOpacity
+                          key={a}
+                          style={[styles.chip, editForm.age === a && styles.chipActive]}
+                          onPress={() => updateEditField('age', a)}
+                        >
+                          <Text
+                            style={[
+                              styles.chipText,
+                              editForm.age === a && styles.chipTextActive,
+                            ]}
                           >
-                            <Text
-                              style={[
-                                styles.chipText,
-                                editForm.age === a && styles.chipTextActive,
-                              ]}
-                            >
-                              {a}
-                            </Text>
-                          </TouchableOpacity>
-                        ))}
-                      </View>
+                            {a}
+                          </Text>
+                        </TouchableOpacity>
+                      ))}
+                      <TextInput
+                        style={[styles.editInput, styles.editAgeInput]}
+                        keyboardType="number-pad"
+                        maxLength={2}
+                        placeholder="Age"
+                        placeholderTextColor="#94a3b8"
+                        value={editForm.age}
+                        onChangeText={(v) =>
+                          updateEditField('age', v.replace(/\D/g, '').slice(0, 2))
+                        }
+                      />
                     </View>
-                    <View>
-                      <Text style={styles.editLabel}>Sex</Text>
-                      <View style={styles.chipRow}>
-                        {(['M', 'F'] as SexValue[]).map((sx) => (
-                          <TouchableOpacity
-                            key={sx}
-                            style={[styles.chip, editForm.sex === sx && styles.chipActive]}
-                            onPress={() => updateEditField('sex', sx)}
+                  </View>
+
+                  <View>
+                    <Text style={styles.editLabel}>Sex</Text>
+                    <View style={styles.chipRow}>
+                      {(
+                        [
+                          { val: 'M' as SexValue, label: 'Male (M)' },
+                          { val: 'F' as SexValue, label: 'Female (F)' },
+                        ]
+                      ).map((item) => (
+                        <TouchableOpacity
+                          key={item.val}
+                          style={[styles.chip, editForm.sex === item.val && styles.chipActive]}
+                          onPress={() => updateEditField('sex', item.val)}
+                        >
+                          <Text
+                            style={[
+                              styles.chipText,
+                              editForm.sex === item.val && styles.chipTextActive,
+                            ]}
                           >
-                            <Text
-                              style={[
-                                styles.chipText,
-                                editForm.sex === sx && styles.chipTextActive,
-                              ]}
-                            >
-                              {sx}
-                            </Text>
-                          </TouchableOpacity>
-                        ))}
-                      </View>
+                            {item.label}
+                          </Text>
+                        </TouchableOpacity>
+                      ))}
                     </View>
                   </View>
 
@@ -814,15 +829,17 @@ const styles = StyleSheet.create({
     color: '#0f172a',
     textAlignVertical: 'center',
   },
-  chipRow: { flexDirection: 'row', gap: 4 },
+  chipRow: { flexDirection: 'row', gap: 8, alignItems: 'center' },
   chip: {
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    borderRadius: 8,
+    flex: 1,
+    paddingVertical: 10,
+    borderRadius: 10,
     backgroundColor: '#f8fafc',
     borderWidth: 1,
     borderColor: '#cbd5e1',
+    alignItems: 'center',
   },
+  editAgeInput: { flex: 1.2, textAlign: 'center', paddingHorizontal: 4 },
   chipActive: { backgroundColor: '#1d4ed8', borderColor: '#1d4ed8' },
   chipText: { fontSize: 12, fontWeight: '700', color: '#334155' },
   chipTextActive: { color: '#ffffff' },
