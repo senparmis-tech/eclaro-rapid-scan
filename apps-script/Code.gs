@@ -652,17 +652,16 @@ function shouldEscalateToPro_(extracted) {
 }
 
 function callGeminiVision_(apiKey, model, imageBase64, mimeType) {
-  // Automatically route Vertex AI Express keys ("AQ....") vs Google AI Studio keys ("AIza...")
-  const isVertexExpressKey = String(apiKey || '').trim().indexOf('AQ.') === 0;
-  const url = isVertexExpressKey
-    ? 'https://aiplatform.googleapis.com/v1/publishers/google/models/' +
-      encodeURIComponent(model) +
-      ':generateContent?key=' +
-      encodeURIComponent(apiKey)
-    : 'https://generativelanguage.googleapis.com/v1beta/models/' +
-      encodeURIComponent(model) +
-      ':generateContent?key=' +
-      encodeURIComponent(apiKey);
+  const aiStudioUrl =
+    'https://generativelanguage.googleapis.com/v1beta/models/' +
+    encodeURIComponent(model) +
+    ':generateContent?key=' +
+    encodeURIComponent(apiKey);
+  const vertexUrl =
+    'https://aiplatform.googleapis.com/v1/publishers/google/models/' +
+    encodeURIComponent(model) +
+    ':generateContent?key=' +
+    encodeURIComponent(apiKey);
 
   const prompt = [
     'You are reading a photo of a handwritten Eclaro Academy Senior High School Reservation Form (Philippines).',
@@ -749,29 +748,47 @@ function callGeminiVision_(apiKey, model, imageBase64, mimeType) {
     },
   };
 
+  // Try Google AI Studio endpoint first (works for both AIza... and new AQ.... AI Studio keys).
+  // If AI Studio rejects an AQ.... key with 400/403, automatically try Vertex AI Express endpoint.
+  const endpoints =
+    String(apiKey || '').trim().indexOf('AQ.') === 0
+      ? [aiStudioUrl, vertexUrl]
+      : [aiStudioUrl];
+
   let statusCode = 0;
   let rawText = '';
   const maxAttempts = 3;
 
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    const response = UrlFetchApp.fetch(url, {
-      method: 'post',
-      contentType: 'application/json',
-      payload: JSON.stringify(requestBody),
-      muteHttpExceptions: true,
-    });
-    statusCode = response.getResponseCode();
-    rawText = response.getContentText();
+  for (let eIdx = 0; eIdx < endpoints.length; eIdx++) {
+    const endpointUrl = endpoints[eIdx];
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      const response = UrlFetchApp.fetch(endpointUrl, {
+        method: 'post',
+        contentType: 'application/json',
+        payload: JSON.stringify(requestBody),
+        muteHttpExceptions: true,
+      });
+      statusCode = response.getResponseCode();
+      rawText = response.getContentText();
+
+      if (statusCode >= 200 && statusCode < 300) {
+        break;
+      }
+
+      if ((statusCode === 429 || statusCode === 503) && attempt < maxAttempts) {
+        Utilities.sleep(2000 * attempt);
+        continue;
+      }
+      break;
+    }
 
     if (statusCode >= 200 && statusCode < 300) {
       break;
     }
-
-    if ((statusCode === 429 || statusCode === 503) && attempt < maxAttempts) {
-      Utilities.sleep(2000 * attempt);
-      continue;
+    // Only fall back to second endpoint if the first rejected the key/service (400/401/403)
+    if (statusCode !== 400 && statusCode !== 401 && statusCode !== 403) {
+      break;
     }
-    break;
   }
 
   if (statusCode < 200 || statusCode >= 300) {
