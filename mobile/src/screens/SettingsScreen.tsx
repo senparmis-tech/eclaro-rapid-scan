@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
+  Linking,
   Platform,
   ScrollView,
   StyleSheet,
@@ -27,6 +28,16 @@ export function SettingsScreen({ settings, onUpdateSettings }: SettingsScreenPro
   const [statusMsg, setStatusMsg] = useState<string>('');
   const [showLegacySecret, setShowLegacySecret] = useState(false);
   const [showGeminiKey, setShowGeminiKey] = useState(false);
+  const [showApiGuide, setShowApiGuide] = useState(!settings.geminiApiKey);
+
+  const openAiStudio = () => {
+    Linking.openURL('https://aistudio.google.com/apikey').catch(() => {
+      Alert.alert(
+        'Open Browser',
+        'Please open https://aistudio.google.com/apikey in Chrome to create your free Gemini API key.'
+      );
+    });
+  };
 
   const isJwtSignedIn = Boolean(settings.jwtToken);
   const hasDeviceGeminiKey = Boolean((settings.geminiApiKey || '').trim());
@@ -328,6 +339,39 @@ export function SettingsScreen({ settings, onUpdateSettings }: SettingsScreenPro
               onChangeText={(geminiApiKey) => onUpdateSettings({ ...settings, geminiApiKey })}
             />
           </View>
+
+          <TouchableOpacity onPress={() => setShowApiGuide((v) => !v)}>
+            <Text style={styles.guideToggleLink}>
+              {showApiGuide
+                ? '▾ Hide Step-by-Step API Key Guide'
+                : '▸ Need a key? Tap for 1-Minute Setup Guide'}
+            </Text>
+          </TouchableOpacity>
+
+          {showApiGuide && (
+            <View style={styles.guideBox}>
+              <Text style={styles.guideTitle}>How to Get Your Free Gemini API Key (1 Min)</Text>
+              <Text style={styles.guideStep}>
+                1. Tap the button below to open <Text style={styles.bold}>Google AI Studio</Text> and
+                sign in with your Gmail.
+              </Text>
+              <Text style={styles.guideStep}>
+                2. Tap <Text style={styles.bold}>"Create API key"</Text> (accept terms if asked).
+              </Text>
+              <Text style={styles.guideStep}>
+                3. Tap <Text style={styles.bold}>Copy</Text> on the key (starts with{' '}
+                <Text style={styles.mono}>AIza...</Text>).
+              </Text>
+              <Text style={styles.guideStep}>
+                4. Come back here, paste it into the box above, and tap{' '}
+                <Text style={styles.bold}>Test Connection</Text>.
+              </Text>
+
+              <TouchableOpacity style={styles.openStudioBtn} onPress={openAiStudio}>
+                <Text style={styles.openStudioBtnText}>Open Google AI Studio (Get Key) ↗</Text>
+              </TouchableOpacity>
+            </View>
+          )}
         </View>
 
         <View style={styles.card}>
@@ -435,4 +479,25 @@ const styles = StyleSheet.create({
     backgroundColor: '#f8fafc',
   },
   helpBtnText: { fontSize: 12, fontWeight: '700', color: '#334155' },
+  guideToggleLink: { fontSize: 12, fontWeight: '700', color: '#1d4ed8', marginTop: 2 },
+  guideBox: {
+    backgroundColor: '#f8fafc',
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    borderRadius: 12,
+    padding: 12,
+    gap: 6,
+  },
+  guideTitle: { fontSize: 13, fontWeight: '800', color: '#0f172a', marginBottom: 2 },
+  guideStep: { fontSize: 12, color: '#334155', lineHeight: 18 },
+  bold: { fontWeight: '700', color: '#0f172a' },
+  mono: { fontFamily: 'monospace', fontWeight: '700', color: '#1d4ed8' },
+  openStudioBtn: {
+    marginTop: 6,
+    backgroundColor: '#0f766e',
+    paddingVertical: 11,
+    borderRadius: 10,
+    alignItems: 'center',
+  },
+  openStudioBtnText: { color: '#ffffff', fontWeight: '800', fontSize: 13 },
 });
