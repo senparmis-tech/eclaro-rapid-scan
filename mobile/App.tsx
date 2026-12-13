@@ -1,0 +1,599 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Alert,
+  AppState,
+  StatusBar,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { File } from 'expo-file-system';
+import { extractFormWithAI, syncRecordsBatch } from './src/services/api';
+import {
+  loadApprovedQueue,
+  loadBatchLock,
+  loadScanQueue,
+  loadSettings,
+  saveApprovedQueue,
+  saveBatchLock,
+  saveScanQueue,
+  saveSettings,
+} from './src/services/storage';
+import {
+  AppSettings,
+  ApprovedRecord,
+  BatchLockState,
+  createEmptyReservation,
+  DEFAULT_BATCH_LOCK,
+  DEFAULT_SETTINGS,
+  normalizeReservation,
+  ReservationData,
+  ScannedFormItem,
+} from './src/types/reservation';
+import { ScanScreen } from './src/screens/ScanScreen';
+import { VerifyScreen } from './src/screens/VerifyScreen';
+import { ManualScreen } from './src/screens/ManualScreen';
+import { QueueScreen } from './src/screens/QueueScreen';
+import { SettingsScreen } from './src/screens/SettingsScreen';
+
+type TabKey = 'scan' | 'verify' | 'manual' | 'queue' | 'settings';
+const MAX_CONCURRENT_EXTRACTIONS = 2;
+
+function MainApp() {
+  const [activeTab, setActiveTab] = useState<TabKey>('scan');
+  const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
+  const [batchLock, setBatchLock] = useState<BatchLockState>(DEFAULT_BATCH_LOCK);
+  const [scanQueue, setScanQueue] = useState<ScannedFormItem[]>([]);
+  const [approvedQueue, setApprovedQueue] = useState<ApprovedRecord[]>([]);
+  const [syncing, setSyncing] = useState(false);
+  const [isOffline, setIsOffline] = useState(false);
+  const [hydrated, setHydrated] = useState(false);
+
+  const settingsRef = useRef(settings);
+  const batchLockRef = useRef(batchLock);
+  const approvedQueueRef = useRef(approvedQueue);
+  const syncingRef = useRef(syncing);
+  const activeExtractionsRef = useRef(0);
+  const pendingJobsRef = useRef<Array<{ id: string; base64?: string; photoUri: string }>>([]);
+  settingsRef.current = settings;
+  batchLockRef.current = batchLock;
+  approvedQueueRef.current = approvedQueue;
+  syncingRef.current = syncing;
+
+  const safeDeletePhoto = (photoUri?: string) => {
+    if (!photoUri) return;
+    try {
+      const f = new File(photoUri);
+      if (f.exists) {
+        f.delete();
+      }
+    } catch {
+      // Ignore cleanup errors on already-removed cache files
+    }
+  };
+
+  useEffect(() => {
+    (async () => {
+      const [s, b, sq, aq] = await Promise.all([
+        loadSettings(),
+        loadBatchLock(),
+        loadScanQueue(),
+        loadApprovedQueue(),
+      ]);
+      setSettings(s);
+      setBatchLock(b);
+      setScanQueue(sq);
+      setApprovedQueue(aq);
+      setHydrated(true);
+    })();
+  }, []);
+
+  useEffect(() => {
+    if (hydrated) saveSettings(settings);
+  }, [settings, hydrated]);
+
+  useEffect(() => {
+    if (hydrated) saveBatchLock(batchLock);
+  }, [batchLock, hydrated]);
+
+  useEffect(() => {
+    if (hydrated) saveScanQueue(scanQueue);
+  }, [scanQueue, hydrated]);
+
+  useEffect(() => {
+    if (hydrated) saveApprovedQueue(approvedQueue);
+  }, [approvedQueue, hydrated]);
+
+  const runExtraction = async (itemId: string, base64Data: string) => {
+    const currentSettings = settingsRef.current;
+    const currentLock = batchLockRef.current;
+
+    if (!currentSettings.webAppUrl.trim()) {
+      setScanQueue((prev) =>
+        prev.map((i) =>
+          i.id === itemId
+            ? {
+                ...i,
+                status: 'FAILED',
+                errorMessage: 'Configure Web App URL in Settings to run AI extraction.',
+              }
+            : i
+        )
+      );
+      return;
+    }
+
+    setScanQueue((prev) =>
+      prev.map((i) => (i.id === itemId ? { ...i, status: 'EXTRACTING', errorMessage: undefined } : i))
+    );
+
+    try {
+      const res = await extractFormWithAI(currentSettings, base64Data);
+      if (!res.ok || !res.extracted) {
+        throw new Error(res.error || 'AI extraction failed.');
+      }
+
+      const ex = res.extracted;
+      const merged: ReservationData = normalizeReservation({
+        consentChecked: ex.consentChecked ?? true,
+        lastName: ex.lastName || '',
+        firstName: ex.firstName || '',
+        middleName: ex.middleName || '',
+        lrn: ex.lrn || '',
+        age: ex.age || '',
+        sex: ex.sex || '',
+        fbName: ex.fbName || '',
+        email: ex.email || '',
+        studentContact: ex.studentContact || '',
+        guardianName: ex.guardianName || '',
+        guardianContact: ex.guardianContact || '',
+        schoolName: currentLock.enabled && currentLock.schoolName ? currentLock.schoolName : ex.schoolName || '',
+        gradeSection:
+          currentLock.enabled && currentLock.gradeSection
+            ? currentLock.gradeSection
+            : ex.gradeSection || '',
+        adviserName:
+          currentLock.enabled && currentLock.adviserName
+            ? currentLock.adviserName
+            : ex.adviserName || '',
+      });
+
+      setScanQueue((prev) =>
+        prev.map((i) =>
+          i.id === itemId
+            ? {
+                ...i,
+                status: 'READY',
+                extracted: merged,
+                flaggedFields: Array.isArray(ex.flaggedFields) ? ex.flaggedFields : [],
+                flagReasons: Array.isArray(ex.flagReasons) ? ex.flagReasons : [],
+              }
+            : i
+        )
+      );
+    } catch (err) {
+      setScanQueue((prev) =>
+        prev.map((i) =>
+          i.id === itemId
+            ? {
+                ...i,
+                status: 'FAILED',
+                errorMessage: err instanceof Error ? err.message : 'Extraction failed.',
+              }
+            : i
+        )
+      );
+    }
+  };
+
+  const drainExtractionQueue = () => {
+    while (
+      activeExtractionsRef.current < MAX_CONCURRENT_EXTRACTIONS &&
+      pendingJobsRef.current.length > 0
+    ) {
+      const job = pendingJobsRef.current.shift();
+      if (!job) break;
+      activeExtractionsRef.current += 1;
+      void (async () => {
+        try {
+          const base64 = job.base64 || (await new File(job.photoUri).base64());
+          await runExtraction(job.id, base64);
+        } catch (err) {
+          setScanQueue((prev) =>
+            prev.map((i) =>
+              i.id === job.id
+                ? {
+                    ...i,
+                    status: 'FAILED',
+                    errorMessage:
+                      err instanceof Error ? err.message : 'Could not read photo file.',
+                  }
+                : i
+            )
+          );
+        } finally {
+          activeExtractionsRef.current -= 1;
+          drainExtractionQueue();
+        }
+      })();
+    }
+  };
+
+  const handleCapturePhoto = (photoUri: string, photoBase64: string) => {
+    const id = `scan-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const newItem: ScannedFormItem = {
+      id,
+      photoUri,
+      photoBase64,
+      capturedAt: new Date().toISOString(),
+      status: 'QUEUED',
+      extracted: createEmptyReservation(batchLock),
+      flaggedFields: [],
+      flagReasons: [],
+    };
+    setScanQueue((prev) => [...prev, newItem]);
+    pendingJobsRef.current.push({ id, base64: photoBase64, photoUri });
+    drainExtractionQueue();
+  };
+
+  const handleRetryPendingExtractions = async () => {
+    const toRetry = scanQueue.filter((i) => i.status === 'FAILED' || i.status === 'QUEUED');
+    const queuedIds = new Set(pendingJobsRef.current.map((j) => j.id));
+    for (const item of toRetry) {
+      if (!queuedIds.has(item.id)) {
+        pendingJobsRef.current.push({
+          id: item.id,
+          base64: item.photoBase64,
+          photoUri: item.photoUri,
+        });
+      }
+    }
+    drainExtractionQueue();
+  };
+
+  const syncRecords = async (recordsToSync: ApprovedRecord[], silent = false) => {
+    if (recordsToSync.length === 0 || syncingRef.current) return;
+    const currentSettings = settingsRef.current;
+    if (!currentSettings.webAppUrl.trim()) {
+      if (!silent) {
+        Alert.alert('Not Connected', 'Set your Google Apps Script Web App URL in Settings first.');
+      }
+      return;
+    }
+
+    syncingRef.current = true;
+    setSyncing(true);
+    try {
+      const res = await syncRecordsBatch(currentSettings, recordsToSync);
+      if (!res.ok) {
+        throw new Error(res.error || 'Sync failed.');
+      }
+
+      setIsOffline(false);
+      const syncedSet = new Set(res.syncedIds || []);
+      const dupSet = new Set(res.duplicateIds || []);
+
+      setApprovedQueue((prev) =>
+        prev.map((rec) => {
+          if (syncedSet.has(rec.id)) return { ...rec, syncStatus: 'SYNCED', syncError: undefined };
+          if (dupSet.has(rec.id))
+            return { ...rec, syncStatus: 'DUPLICATE', syncError: 'Already exists in sheet' };
+          return rec;
+        })
+      );
+
+      if (res.createdTabs && res.createdTabs.length > 0) {
+        setSettings((prev) => ({
+          ...prev,
+          knownSchools: Array.from(new Set([...prev.knownSchools, ...(res.createdTabs || [])])),
+        }));
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Network error';
+      if (/network|fetch|timeout|offline/i.test(msg)) {
+        setIsOffline(true);
+      }
+      const targetIds = new Set(recordsToSync.map((r) => r.id));
+      setApprovedQueue((prev) =>
+        prev.map((rec) =>
+          targetIds.has(rec.id) ? { ...rec, syncStatus: 'ERROR', syncError: msg } : rec
+        )
+      );
+    } finally {
+      syncingRef.current = false;
+      setSyncing(false);
+    }
+  };
+
+  // Auto-sync pending records when app returns to foreground or every 30s while pending > 0
+  useEffect(() => {
+    if (!hydrated) return;
+
+    const tryAutoSync = () => {
+      const s = settingsRef.current;
+      if (!s.autoSyncOnApprove || !s.webAppUrl.trim() || syncingRef.current) return;
+      const pending = approvedQueueRef.current.filter(
+        (r) => r.syncStatus === 'PENDING' || r.syncStatus === 'ERROR'
+      );
+      if (pending.length > 0) {
+        void syncRecords(pending, true);
+      }
+    };
+
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        tryAutoSync();
+      }
+    });
+
+    const intervalId = setInterval(tryAutoSync, 30000);
+
+    return () => {
+      appStateSub.remove();
+      clearInterval(intervalId);
+    };
+  }, [hydrated]);
+
+  const prependUnique = (list: string[], value: string, limit = 12): string[] => {
+    const clean = (value || '').trim().toUpperCase();
+    if (!clean) return list;
+    return [clean, ...list.filter((item) => item !== clean)].slice(0, limit);
+  };
+
+  const rememberRecents = (data: {
+    schoolName?: string;
+    adviserName?: string;
+    gradeSection?: string;
+  }) => {
+    setSettings((prev) => ({
+      ...prev,
+      knownSchools: prependUnique(prev.knownSchools, data.schoolName || '', 20),
+      recentAdvisers: prependUnique(prev.recentAdvisers, data.adviserName || '', 12),
+      recentSections: prependUnique(prev.recentSections, data.gradeSection || '', 12),
+    }));
+  };
+
+  const addApprovedRecord = (data: ReservationData) => {
+    rememberRecents(data);
+    const record: ApprovedRecord = {
+      ...data,
+      id: `rec-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      createdAt: new Date().toISOString(),
+      syncStatus: 'PENDING',
+    };
+    setApprovedQueue((prev) => [record, ...prev]);
+
+    if (settings.autoSyncOnApprove && settings.webAppUrl.trim()) {
+      void syncRecords([record]);
+    }
+  };
+
+  const handleApproveScan = (scanId: string, data: ReservationData) => {
+    setScanQueue((prev) => {
+      const target = prev.find((i) => i.id === scanId);
+      if (target) safeDeletePhoto(target.photoUri);
+      return prev.filter((i) => i.id !== scanId);
+    });
+    addApprovedRecord(data);
+  };
+
+  const handleSkipScan = (scanId: string) => {
+    setScanQueue((prev) => {
+      const idx = prev.findIndex((i) => i.id === scanId);
+      if (idx === -1) return prev;
+      const copy = [...prev];
+      const [item] = copy.splice(idx, 1);
+      copy.push(item);
+      return copy;
+    });
+  };
+
+  const handleDiscardScan = (scanId: string) => {
+    setScanQueue((prev) => {
+      const target = prev.find((i) => i.id === scanId);
+      if (target) safeDeletePhoto(target.photoUri);
+      return prev.filter((i) => i.id !== scanId);
+    });
+  };
+
+  const handleUpdateRecord = (id: string, data: ReservationData, syncAfterSave: boolean) => {
+    const cleaned = normalizeReservation(data);
+    rememberRecents(cleaned);
+    let updatedRecord: ApprovedRecord | null = null;
+    setApprovedQueue((prev) =>
+      prev.map((rec) => {
+        if (rec.id !== id) return rec;
+        updatedRecord = {
+          ...rec,
+          ...cleaned,
+          syncStatus: 'PENDING',
+          syncError: undefined,
+        };
+        return updatedRecord;
+      })
+    );
+    if (syncAfterSave && updatedRecord) {
+      void syncRecords([updatedRecord]);
+    }
+  };
+
+  const readyScans = useMemo(() => scanQueue.filter((i) => i.status === 'READY'), [scanQueue]);
+  const pendingSyncRecords = useMemo(
+    () => approvedQueue.filter((r) => r.syncStatus === 'PENDING' || r.syncStatus === 'ERROR'),
+    [approvedQueue]
+  );
+  const existingLrns = useMemo(
+    () => new Set(approvedQueue.map((r) => r.lrn).filter(Boolean)),
+    [approvedQueue]
+  );
+
+  return (
+    <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
+      <StatusBar barStyle="light-content" />
+
+      {/* App Header */}
+      <View style={styles.header}>
+        <View style={styles.headerTextBox}>
+          <Text style={styles.headerTitle}>Eclaro Rapid Scan</Text>
+          <Text style={styles.headerSub} numberOfLines={1}>
+            {batchLock.schoolName} {batchLock.gradeSection ? `• ${batchLock.gradeSection}` : ''}
+          </Text>
+        </View>
+        <TouchableOpacity
+          style={[styles.headerPill, isOffline && styles.headerPillOffline]}
+          onPress={() => void syncRecords(pendingSyncRecords)}
+        >
+          <Text style={[styles.headerPillText, isOffline && styles.headerPillTextOffline]}>
+            {syncing
+              ? 'Syncing...'
+              : isOffline
+                ? `Offline (${pendingSyncRecords.length})`
+                : pendingSyncRecords.length > 0
+                  ? `${pendingSyncRecords.length} Pending`
+                  : '● Synced'}
+          </Text>
+        </TouchableOpacity>
+      </View>
+
+      {/* Active Screen */}
+      <View style={styles.body}>
+        {activeTab === 'scan' && (
+          <ScanScreen
+            batchLock={batchLock}
+            knownSchools={settings.knownSchools}
+            recentAdvisers={settings.recentAdvisers}
+            recentSections={settings.recentSections}
+            scanQueue={scanQueue}
+            onChangeBatchLock={setBatchLock}
+            onCapturePhoto={handleCapturePhoto}
+            onRetryPendingExtractions={() => void handleRetryPendingExtractions()}
+            onGoVerify={() => setActiveTab('verify')}
+          />
+        )}
+        {activeTab === 'verify' && (
+          <VerifyScreen
+            readyItems={readyScans}
+            knownSchools={settings.knownSchools}
+            recentAdvisers={settings.recentAdvisers}
+            recentSections={settings.recentSections}
+            onApprove={handleApproveScan}
+            onSkip={handleSkipScan}
+            onDiscard={handleDiscardScan}
+            onGoScan={() => setActiveTab('scan')}
+          />
+        )}
+        {activeTab === 'manual' && (
+          <ManualScreen
+            batchLock={batchLock}
+            knownSchools={settings.knownSchools}
+            recentAdvisers={settings.recentAdvisers}
+            recentSections={settings.recentSections}
+            existingLrns={existingLrns}
+            onSaveRecord={addApprovedRecord}
+          />
+        )}
+        {activeTab === 'queue' && (
+          <QueueScreen
+            records={approvedQueue}
+            syncing={syncing}
+            knownSchools={settings.knownSchools}
+            recentAdvisers={settings.recentAdvisers}
+            onSyncNow={() => void syncRecords(pendingSyncRecords)}
+            onSyncSingle={(record) => void syncRecords([record])}
+            onUpdateRecord={handleUpdateRecord}
+            onDeleteRecord={(id) =>
+              setApprovedQueue((prev) => prev.filter((r) => r.id !== id))
+            }
+            onClearSynced={() =>
+              setApprovedQueue((prev) =>
+                prev.filter((r) => r.syncStatus !== 'SYNCED' && r.syncStatus !== 'DUPLICATE')
+              )
+            }
+          />
+        )}
+        {activeTab === 'settings' && (
+          <SettingsScreen settings={settings} onUpdateSettings={setSettings} />
+        )}
+      </View>
+
+      {/* Bottom Tab Bar */}
+      <View style={styles.tabBar}>
+        {(
+          [
+            { key: 'scan', label: 'Scan' },
+            { key: 'verify', label: `Verify (${readyScans.length})` },
+            { key: 'manual', label: 'Manual' },
+            { key: 'queue', label: `Queue (${pendingSyncRecords.length})` },
+            { key: 'settings', label: 'Settings' },
+          ] as { key: TabKey; label: string }[]
+        ).map((t) => {
+          const active = activeTab === t.key;
+          return (
+            <TouchableOpacity
+              key={t.key}
+              style={[styles.tabItem, active && styles.tabItemActive]}
+              onPress={() => setActiveTab(t.key)}
+            >
+              <Text style={[styles.tabLabel, active && styles.tabLabelActive]}>{t.label}</Text>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+    </SafeAreaView>
+  );
+}
+
+export default function App() {
+  return (
+    <SafeAreaProvider>
+      <MainApp />
+    </SafeAreaProvider>
+  );
+}
+
+const styles = StyleSheet.create({
+  safeArea: { flex: 1, backgroundColor: '#1d4ed8' },
+  header: {
+    backgroundColor: '#1d4ed8',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  headerTextBox: { flex: 1 },
+  headerTitle: { color: '#ffffff', fontSize: 16, fontWeight: '800' },
+  headerSub: { color: '#dbeafe', fontSize: 11, marginTop: 1 },
+  headerPill: {
+    backgroundColor: '#ffffff',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+  },
+  headerPillOffline: {
+    backgroundColor: '#fef3c7',
+  },
+  headerPillText: { color: '#1d4ed8', fontSize: 11, fontWeight: '800' },
+  headerPillTextOffline: { color: '#92400e' },
+  body: { flex: 1, backgroundColor: '#f1f5f9' },
+  tabBar: {
+    flexDirection: 'row',
+    backgroundColor: '#ffffff',
+    borderTopWidth: 1,
+    borderColor: '#e2e8f0',
+  },
+  tabItem: {
+    flex: 1,
+    paddingVertical: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderTopWidth: 2,
+    borderTopColor: 'transparent',
+  },
+  tabItemActive: { borderTopColor: '#1d4ed8' },
+  tabLabel: { fontSize: 11, fontWeight: '600', color: '#64748b' },
+  tabLabelActive: { color: '#1d4ed8', fontWeight: '800' },
+});

@@ -1,0 +1,138 @@
+export type SexValue = 'M' | 'F' | '';
+
+export interface ReservationData {
+  consentChecked: boolean;
+  lastName: string;
+  firstName: string;
+  middleName: string;
+  lrn: string;
+  age: string;
+  sex: SexValue;
+  fbName: string;
+  email: string;
+  studentContact: string;
+  guardianName: string;
+  guardianContact: string;
+  schoolName: string;
+  gradeSection: string;
+  adviserName: string;
+}
+
+export type SyncStatus = 'PENDING' | 'SYNCED' | 'DUPLICATE' | 'ERROR';
+
+export interface ApprovedRecord extends ReservationData {
+  id: string;
+  createdAt: string;
+  syncStatus: SyncStatus;
+  syncError?: string;
+}
+
+export type ScanItemStatus = 'QUEUED' | 'EXTRACTING' | 'READY' | 'FAILED';
+
+export interface ScannedFormItem {
+  id: string;
+  photoUri: string;
+  photoBase64?: string;
+  capturedAt: string;
+  status: ScanItemStatus;
+  errorMessage?: string;
+  extracted: ReservationData;
+  flaggedFields: string[];
+  flagReasons: string[];
+}
+
+export interface BatchLockState {
+  enabled: boolean;
+  schoolName: string;
+  gradeSection: string;
+  adviserName: string;
+}
+
+export interface AppSettings {
+  webAppUrl: string;
+  apiSecret: string;
+  jwtToken: string;
+  jwtExpiresAt: string;
+  jwtRole: string;
+  encoderName: string;
+  autoSyncOnApprove: boolean;
+  knownSchools: string[];
+  recentAdvisers: string[];
+  recentSections: string[];
+}
+
+export const DEFAULT_SCHOOLS = [
+  'BAGONG SILANGAN HIGH SCHOOL',
+  'BATASAN HIGH SCHOOL',
+  'CULIAT HIGH SCHOOL',
+];
+
+export const DEFAULT_SETTINGS: AppSettings = {
+  webAppUrl: '',
+  apiSecret: '',
+  jwtToken: '',
+  jwtExpiresAt: '',
+  jwtRole: '',
+  encoderName: 'ENCODER-01',
+  autoSyncOnApprove: true,
+  knownSchools: DEFAULT_SCHOOLS,
+  recentAdvisers: [],
+  recentSections: [],
+};
+
+export const DEFAULT_BATCH_LOCK: BatchLockState = {
+  enabled: true,
+  schoolName: 'BAGONG SILANGAN HIGH SCHOOL',
+  gradeSection: '',
+  adviserName: '',
+};
+
+export function createEmptyReservation(lock?: BatchLockState): ReservationData {
+  return {
+    consentChecked: true,
+    lastName: '',
+    firstName: '',
+    middleName: '',
+    lrn: '',
+    age: '',
+    sex: '',
+    fbName: '',
+    email: '',
+    studentContact: '',
+    guardianName: '',
+    guardianContact: '',
+    schoolName: lock?.enabled ? lock.schoolName : DEFAULT_SCHOOLS[0],
+    gradeSection: lock?.enabled ? lock.gradeSection : '',
+    adviserName: lock?.enabled ? lock.adviserName : '',
+  };
+}
+
+export function normalizeReservation(data: ReservationData): ReservationData {
+  const cleanDigits = (v: string) => (v || '').replace(/\D/g, '');
+  const normalizePhone = (v: string) => {
+    const d = cleanDigits(v);
+    if (d.length === 10 && d.startsWith('9')) return '0' + d;
+    if (d.length === 12 && d.startsWith('63')) return '0' + d.slice(2);
+    return d;
+  };
+  const sexRaw = (data.sex || '').trim().toUpperCase();
+  const sex: SexValue = sexRaw.startsWith('M') ? 'M' : sexRaw.startsWith('F') ? 'F' : '';
+
+  return {
+    consentChecked: Boolean(data.consentChecked),
+    lastName: (data.lastName || '').trim().toUpperCase(),
+    firstName: (data.firstName || '').trim().toUpperCase(),
+    middleName: (data.middleName || '').trim().toUpperCase(),
+    lrn: cleanDigits(data.lrn).slice(0, 12),
+    age: cleanDigits(data.age).slice(0, 2),
+    sex,
+    fbName: (data.fbName || '').trim().toUpperCase(),
+    email: (data.email || '').trim().toLowerCase(),
+    studentContact: normalizePhone(data.studentContact),
+    guardianName: (data.guardianName || '').trim().toUpperCase(),
+    guardianContact: normalizePhone(data.guardianContact),
+    schoolName: (data.schoolName || '').trim().toUpperCase(),
+    gradeSection: (data.gradeSection || '').trim().toUpperCase(),
+    adviserName: (data.adviserName || '').trim().toUpperCase(),
+  };
+}
