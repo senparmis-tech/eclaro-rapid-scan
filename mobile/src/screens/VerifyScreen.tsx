@@ -28,6 +28,7 @@ interface VerifyScreenProps {
   knownSchools: string[];
   recentAdvisers: string[];
   recentSections: string[];
+  existingLrns: Set<string>;
   onApprove: (scanId: string, data: ReservationData) => void;
   onSkip: (scanId: string) => void;
   onDiscard: (scanId: string) => void;
@@ -41,6 +42,7 @@ export function VerifyScreen({
   knownSchools,
   recentAdvisers,
   recentSections,
+  existingLrns,
   onApprove,
   onSkip,
   onDiscard,
@@ -86,6 +88,14 @@ export function VerifyScreen({
   }
 
   const isFlagged = (fieldKey: string) => current.flaggedFields.includes(fieldKey);
+  const cleanLrnDigits = form.lrn.replace(/\D/g, '');
+  const isDuplicateLrn = cleanLrnDigits.length === 12 && existingLrns.has(cleanLrnDigits);
+  const isQuickApproveReady =
+    current.flaggedFields.length === 0 &&
+    !isDuplicateLrn &&
+    form.consentChecked &&
+    Boolean(form.lastName.trim() && form.firstName.trim() && form.schoolName.trim()) &&
+    cleanLrnDigits.length === 12;
 
   const updateField = <K extends keyof ReservationData>(key: K, value: ReservationData[K]) => {
     setForm((prev) => (prev ? { ...prev, [key]: value } : prev));
@@ -155,6 +165,31 @@ export function VerifyScreen({
         contentContainerStyle={styles.formContent}
         keyboardShouldPersistTaps="handled"
       >
+        {/* Live Duplicate LRN Warning */}
+        {isDuplicateLrn && (
+          <View style={styles.dupBanner}>
+            <Ionicons name="warning" size={18} color="#991b1b" />
+            <Text style={styles.dupBannerText}>
+              Duplicate LRN ({cleanLrnDigits}) already encoded on this phone! Double-check before approving.
+            </Text>
+          </View>
+        )}
+
+        {/* Green Quick-Approve Card for 100% Clean Scans */}
+        {isQuickApproveReady && (
+          <TouchableOpacity style={styles.quickApproveCard} onPress={handleApprove}>
+            <View style={styles.flex1}>
+              <Text style={styles.quickApproveTitle}>✓ Clean Scan — Ready for 1-Tap Approve</Text>
+              <Text style={styles.quickApproveSub} numberOfLines={2}>
+                {form.lastName}, {form.firstName} • LRN {cleanLrnDigits} • {form.schoolName}
+              </Text>
+            </View>
+            <View style={styles.quickApprovePill}>
+              <Text style={styles.quickApprovePillText}>Approve →</Text>
+            </View>
+          </TouchableOpacity>
+        )}
+
         {/* Section 1: Student Identity */}
         <View style={styles.sectionCard}>
           <Text style={styles.sectionHeader}>Student Identity</Text>
@@ -714,6 +749,36 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
   },
   mismatchText: { fontSize: 12, fontWeight: '700', color: '#92400e' },
+  dupBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#fee2e2',
+    borderWidth: 1.5,
+    borderColor: '#ef4444',
+    borderRadius: 12,
+    padding: 10,
+  },
+  dupBannerText: { flex: 1, fontSize: 12, fontWeight: '700', color: '#991b1b' },
+  quickApproveCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: '#f0fdf4',
+    borderWidth: 1.5,
+    borderColor: '#22c55e',
+    borderRadius: 12,
+    padding: 12,
+  },
+  quickApproveTitle: { fontSize: 13, fontWeight: '800', color: '#14532d' },
+  quickApproveSub: { fontSize: 12, color: '#166534', marginTop: 2 },
+  quickApprovePill: {
+    backgroundColor: '#16a34a',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 10,
+  },
+  quickApprovePillText: { color: '#ffffff', fontSize: 12, fontWeight: '800' },
   footerBar: {
     flexDirection: 'row',
     gap: 8,

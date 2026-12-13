@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import * as Haptics from 'expo-haptics';
 import { File } from 'expo-file-system';
 import { extractFormWithAI, syncRecordsBatch } from './src/services/api';
 import {
@@ -50,7 +51,15 @@ function MainApp() {
   const [approvedQueue, setApprovedQueue] = useState<ApprovedRecord[]>([]);
   const [syncing, setSyncing] = useState(false);
   const [isOffline, setIsOffline] = useState(false);
+  const [toastMsg, setToastMsg] = useState<string>('');
   const [hydrated, setHydrated] = useState(false);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const showToast = (msg: string) => {
+    setToastMsg(msg);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToastMsg(''), 2600);
+  };
 
   const settingsRef = useRef(settings);
   const batchLockRef = useRef(batchLock);
@@ -377,6 +386,7 @@ function MainApp() {
 
   const addApprovedRecord = (data: ReservationData) => {
     rememberRecents(data);
+    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     const record: ApprovedRecord = {
       ...data,
       id: `rec-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -384,6 +394,7 @@ function MainApp() {
       syncStatus: 'PENDING',
     };
     setApprovedQueue((prev) => [record, ...prev]);
+    showToast(`✓ Saved ${data.lastName}, ${data.firstName}`);
 
     if (settings.autoSyncOnApprove && settings.webAppUrl.trim()) {
       void syncRecords([record]);
@@ -486,6 +497,15 @@ function MainApp() {
         </TouchableOpacity>
       </View>
 
+      {/* Non-blocking Toast Banner */}
+      {toastMsg ? (
+        <View style={styles.toastBar}>
+          <Text style={styles.toastText} numberOfLines={1}>
+            {toastMsg}
+          </Text>
+        </View>
+      ) : null}
+
       {/* Active Screen */}
       <View style={styles.body}>
         {activeTab === 'scan' && (
@@ -507,6 +527,7 @@ function MainApp() {
             knownSchools={settings.knownSchools}
             recentAdvisers={settings.recentAdvisers}
             recentSections={settings.recentSections}
+            existingLrns={existingLrns}
             onApprove={handleApproveScan}
             onSkip={handleSkipScan}
             onDiscard={handleDiscardScan}
@@ -657,6 +678,13 @@ const styles = StyleSheet.create({
   },
   headerPillText: { color: '#1d4ed8', fontSize: 11, fontWeight: '800' },
   headerPillTextOffline: { color: '#92400e' },
+  toastBar: {
+    backgroundColor: '#15803d',
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    alignItems: 'center',
+  },
+  toastText: { color: '#ffffff', fontSize: 12, fontWeight: '700' },
   body: { flex: 1, backgroundColor: '#f1f5f9' },
   tabBar: {
     flexDirection: 'row',

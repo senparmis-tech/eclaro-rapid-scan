@@ -83,6 +83,7 @@ function onOpen() {
     .addItem('Setup / Open Staff Logins (_ENCODERS)', 'setupEncodersSheet')
     .addSeparator()
     .addItem('Format All School Tabs', 'formatAllSchoolTabs')
+    .addItem('Remove Duplicates (All School Tabs)', 'removeDuplicatesAllTabs')
     .addItem('Protect Row 1 Headers (All Tabs)', 'protectAllHeaders')
     .addSeparator()
     .addItem('Backup Sheet Now (Google Drive)', 'backupEnrollmentSheet')
@@ -217,6 +218,64 @@ function formatAllSchoolTabs() {
     formatSchoolSheet_(sheet);
   });
   SpreadsheetApp.flush();
+}
+
+/**
+ * 1-click deduplicator: scans all school tabs and removes duplicate rows
+ * (matching 12-digit LRN, or LAST+FIRST name when LRN is blank), keeping the first entry.
+ * Ideal right after merging pre-existing Excel sheets from other encoders.
+ */
+function removeDuplicatesAllTabs() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let totalRemoved = 0;
+
+  ss.getSheets().forEach(function (sheet) {
+    if (isInternalTab_(sheet.getName())) return;
+    const lastRow = sheet.getLastRow();
+    if (lastRow < 3) return;
+
+    const vals = sheet.getRange(2, 1, lastRow - 1, 4).getDisplayValues();
+    const seenLrns = {};
+    const seenNames = {};
+    const rowsToDelete = [];
+
+    for (let i = 0; i < vals.length; i++) {
+      const last = cleanUpper_(vals[i][0]);
+      const first = cleanUpper_(vals[i][1]);
+      const lrn = cleanDigits_(vals[i][3]);
+      if (!last && !first && !lrn) continue;
+
+      const nameKey = last && first ? last + '|' + first : '';
+      let isDup = false;
+
+      if (lrn.length === 12) {
+        if (seenLrns[lrn]) isDup = true;
+        else seenLrns[lrn] = true;
+      } else if (nameKey) {
+        if (seenNames[nameKey]) isDup = true;
+        else seenNames[nameKey] = true;
+      }
+
+      if (isDup) {
+        rowsToDelete.push(i + 2);
+      } else if (nameKey) {
+        seenNames[nameKey] = true;
+      }
+    }
+
+    // Delete from bottom to top so row indices stay accurate
+    for (let d = rowsToDelete.length - 1; d >= 0; d--) {
+      sheet.deleteRow(rowsToDelete[d]);
+      totalRemoved++;
+    }
+  });
+
+  SpreadsheetApp.flush();
+  SpreadsheetApp.getUi().alert(
+    totalRemoved === 0
+      ? 'No duplicates found across any school tab!'
+      : 'Removed ' + totalRemoved + ' duplicate row(s) across all school tabs.'
+  );
 }
 
 /**
