@@ -413,6 +413,17 @@ export function VerifyScreen({
               value={form.schoolName}
               onChangeText={(v) => updateField('schoolName', v.replace(/\n/g, ' ').toUpperCase())}
             />
+            {current.aiDetected?.schoolName &&
+              current.aiDetected.schoolName !== form.schoolName.trim().toUpperCase() && (
+                <TouchableOpacity
+                  style={styles.mismatchChip}
+                  onPress={() => updateField('schoolName', current.aiDetected!.schoolName)}
+                >
+                  <Text style={styles.mismatchText}>
+                    📄 Paper says "{current.aiDetected.schoolName}" — Tap to use
+                  </Text>
+                </TouchableOpacity>
+              )}
           </View>
 
           <View>
@@ -450,6 +461,17 @@ export function VerifyScreen({
                 updateField('gradeSection', v.replace(/\n/g, ' ').toUpperCase())
               }
             />
+            {current.aiDetected?.gradeSection &&
+              current.aiDetected.gradeSection !== form.gradeSection.trim().toUpperCase() && (
+                <TouchableOpacity
+                  style={styles.mismatchChip}
+                  onPress={() => updateField('gradeSection', current.aiDetected!.gradeSection)}
+                >
+                  <Text style={styles.mismatchText}>
+                    📄 Paper says "{current.aiDetected.gradeSection}" — Tap to use
+                  </Text>
+                </TouchableOpacity>
+              )}
           </View>
 
           <View>
@@ -494,6 +516,17 @@ export function VerifyScreen({
                 updateField('adviserName', v.replace(/\n/g, ' ').toUpperCase())
               }
             />
+            {current.aiDetected?.adviserName &&
+              current.aiDetected.adviserName !== form.adviserName.trim().toUpperCase() && (
+                <TouchableOpacity
+                  style={styles.mismatchChip}
+                  onPress={() => updateField('adviserName', current.aiDetected!.adviserName)}
+                >
+                  <Text style={styles.mismatchText}>
+                    📄 Paper says "{current.aiDetected.adviserName}" — Tap to use
+                  </Text>
+                </TouchableOpacity>
+              )}
           </View>
         </View>
       </ScrollView>
@@ -671,6 +704,16 @@ const styles = StyleSheet.create({
   recentPillActive: { backgroundColor: '#1d4ed8', borderColor: '#1d4ed8' },
   recentPillText: { fontSize: 12, fontWeight: '600', color: '#334155' },
   recentPillTextActive: { color: '#ffffff' },
+  mismatchChip: {
+    marginTop: 6,
+    backgroundColor: '#fef3c7',
+    borderWidth: 1,
+    borderColor: '#f59e0b',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+  },
+  mismatchText: { fontSize: 12, fontWeight: '700', color: '#92400e' },
   footerBar: {
     flexDirection: 'row',
     gap: 8,

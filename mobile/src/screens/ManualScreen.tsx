@@ -42,14 +42,12 @@ export function ManualScreen({
   const [form, setForm] = useState<ReservationData>(() => createEmptyReservation(batchLock));
 
   useEffect(() => {
-    if (batchLock.enabled) {
-      setForm((prev) => ({
-        ...prev,
-        schoolName: batchLock.schoolName,
-        gradeSection: batchLock.gradeSection,
-        adviserName: batchLock.adviserName,
-      }));
-    }
+    setForm((prev) => ({
+      ...prev,
+      schoolName: batchLock.lockSchool ? batchLock.schoolName : prev.schoolName,
+      gradeSection: batchLock.lockSection ? batchLock.gradeSection : prev.gradeSection,
+      adviserName: batchLock.lockAdviser ? batchLock.adviserName : prev.adviserName,
+    }));
   }, [batchLock]);
 
   const updateField = <K extends keyof ReservationData>(key: K, value: ReservationData[K]) => {

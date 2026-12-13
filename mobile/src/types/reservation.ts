@@ -37,12 +37,19 @@ export interface ScannedFormItem {
   status: ScanItemStatus;
   errorMessage?: string;
   extracted: ReservationData;
+  aiDetected?: {
+    schoolName: string;
+    gradeSection: string;
+    adviserName: string;
+  };
   flaggedFields: string[];
   flagReasons: string[];
 }
 
 export interface BatchLockState {
-  enabled: boolean;
+  lockSchool: boolean;
+  lockSection: boolean;
+  lockAdviser: boolean;
   schoolName: string;
   gradeSection: string;
   adviserName: string;
@@ -81,7 +88,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
 };
 
 export const DEFAULT_BATCH_LOCK: BatchLockState = {
-  enabled: true,
+  lockSchool: false,
+  lockSection: false,
+  lockAdviser: false,
   schoolName: 'BAGONG SILANGAN HIGH SCHOOL',
   gradeSection: '',
   adviserName: '',
@@ -101,9 +110,9 @@ export function createEmptyReservation(lock?: BatchLockState): ReservationData {
     studentContact: '',
     guardianName: '',
     guardianContact: '',
-    schoolName: lock?.enabled ? lock.schoolName : DEFAULT_SCHOOLS[0],
-    gradeSection: lock?.enabled ? lock.gradeSection : '',
-    adviserName: lock?.enabled ? lock.adviserName : '',
+    schoolName: lock?.lockSchool ? lock.schoolName : DEFAULT_SCHOOLS[0],
+    gradeSection: lock?.lockSection ? lock.gradeSection : '',
+    adviserName: lock?.lockAdviser ? lock.adviserName : '',
   };
 }
 

@@ -137,6 +137,26 @@ function MainApp() {
       }
 
       const ex = res.extracted;
+      const aiSchool = (ex.schoolName || '').trim().toUpperCase();
+      const aiSection = (ex.gradeSection || '').trim().toUpperCase();
+      const aiAdviser = (ex.adviserName || '').trim().toUpperCase();
+
+      // Smart Per-Field Pin:
+      // - If pinned: use pinned value (and Verify screen shows a 1-tap mismatch chip if paper differs)
+      // - If unlocked (default): use AI reading from paper, falling back to default ONLY if paper is blank
+      const resolvedSchool =
+        currentLock.lockSchool && currentLock.schoolName
+          ? currentLock.schoolName
+          : aiSchool || currentLock.schoolName || '';
+      const resolvedSection =
+        currentLock.lockSection && currentLock.gradeSection
+          ? currentLock.gradeSection
+          : aiSection || '';
+      const resolvedAdviser =
+        currentLock.lockAdviser && currentLock.adviserName
+          ? currentLock.adviserName
+          : aiAdviser || '';
+
       const merged: ReservationData = normalizeReservation({
         consentChecked: ex.consentChecked ?? true,
         lastName: ex.lastName || '',
@@ -150,15 +170,9 @@ function MainApp() {
         studentContact: ex.studentContact || '',
         guardianName: ex.guardianName || '',
         guardianContact: ex.guardianContact || '',
-        schoolName: currentLock.enabled && currentLock.schoolName ? currentLock.schoolName : ex.schoolName || '',
-        gradeSection:
-          currentLock.enabled && currentLock.gradeSection
-            ? currentLock.gradeSection
-            : ex.gradeSection || '',
-        adviserName:
-          currentLock.enabled && currentLock.adviserName
-            ? currentLock.adviserName
-            : ex.adviserName || '',
+        schoolName: resolvedSchool,
+        gradeSection: resolvedSection,
+        adviserName: resolvedAdviser,
       });
 
       setScanQueue((prev) =>
@@ -168,6 +182,11 @@ function MainApp() {
                 ...i,
                 status: 'READY',
                 extracted: merged,
+                aiDetected: {
+                  schoolName: aiSchool,
+                  gradeSection: aiSection,
+                  adviserName: aiAdviser,
+                },
                 flaggedFields: Array.isArray(ex.flaggedFields) ? ex.flaggedFields : [],
                 flagReasons: Array.isArray(ex.flagReasons) ? ex.flagReasons : [],
               }
@@ -430,6 +449,15 @@ function MainApp() {
     [approvedQueue]
   );
 
+  const headerSubtitle = useMemo(() => {
+    const pinned: string[] = [];
+    if (batchLock.lockSchool && batchLock.schoolName) pinned.push(batchLock.schoolName);
+    if (batchLock.lockSection && batchLock.gradeSection) pinned.push(batchLock.gradeSection);
+    if (batchLock.lockAdviser && batchLock.adviserName) pinned.push(batchLock.adviserName);
+    if (pinned.length === 0) return 'AI Auto-Read Mode (reads each form)';
+    return `🔒 ${pinned.join(' • ')}`;
+  }, [batchLock]);
+
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
       <StatusBar barStyle="light-content" />
@@ -439,7 +467,7 @@ function MainApp() {
         <View style={styles.headerTextBox}>
           <Text style={styles.headerTitle}>Eclaro Rapid Scan</Text>
           <Text style={styles.headerSub} numberOfLines={1}>
-            {batchLock.schoolName} {batchLock.gradeSection ? `• ${batchLock.gradeSection}` : ''}
+            {headerSubtitle}
           </Text>
         </View>
         <TouchableOpacity
