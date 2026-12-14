@@ -17,20 +17,16 @@ import { extractFormWithAI, syncRecordsBatch } from './src/services/api';
 import { buildPool, extractWithPool, poolConcurrency } from './src/services/visionPool';
 import {
   loadApprovedQueue,
-  loadBatchLock,
   loadScanQueue,
   loadSettings,
   saveApprovedQueue,
-  saveBatchLock,
   saveScanQueue,
   saveSettings,
 } from './src/services/storage';
 import {
   AppSettings,
   ApprovedRecord,
-  BatchLockState,
   createEmptyReservation,
-  DEFAULT_BATCH_LOCK,
   DEFAULT_SETTINGS,
   IS_TEST_BUILD,
   normalizeReservation,
@@ -49,7 +45,8 @@ type TabKey = 'scan' | 'verify' | 'manual' | 'queue' | 'settings';
 function MainApp() {
   const [activeTab, setActiveTab] = useState<TabKey>('scan');
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
-  const [batchLock, setBatchLock] = useState<BatchLockState>(DEFAULT_BATCH_LOCK);
+  // Not saved: every app start asks which school stack is being scanned.
+  const [selectedSchool, setSelectedSchool] = useState('');
   const [scanQueue, setScanQueue] = useState<ScannedFormItem[]>([]);
   const [approvedQueue, setApprovedQueue] = useState<ApprovedRecord[]>([]);
   const [syncing, setSyncing] = useState(false);
@@ -65,13 +62,11 @@ function MainApp() {
   };
 
   const settingsRef = useRef(settings);
-  const batchLockRef = useRef(batchLock);
   const approvedQueueRef = useRef(approvedQueue);
   const syncingRef = useRef(syncing);
   const activeExtractionsRef = useRef(0);
   const pendingJobsRef = useRef<Array<{ id: string; base64?: string; photoUri: string }>>([]);
   settingsRef.current = settings;
-  batchLockRef.current = batchLock;
   approvedQueueRef.current = approvedQueue;
   syncingRef.current = syncing;
 
@@ -89,14 +84,12 @@ function MainApp() {
 
   useEffect(() => {
     (async () => {
-      const [s, b, sq, aq] = await Promise.all([
+      const [s, sq, aq] = await Promise.all([
         loadSettings(),
-        loadBatchLock(),
         loadScanQueue(),
         loadApprovedQueue(),
       ]);
       setSettings(s);
-      setBatchLock(b);
       setScanQueue(sq);
       setApprovedQueue(aq);
       setHydrated(true);
@@ -108,10 +101,6 @@ function MainApp() {
   }, [settings, hydrated]);
 
   useEffect(() => {
-    if (hydrated) saveBatchLock(batchLock);
-  }, [batchLock, hydrated]);
-
-  useEffect(() => {
     if (hydrated) saveScanQueue(scanQueue);
   }, [scanQueue, hydrated]);
 
@@ -121,7 +110,6 @@ function MainApp() {
 
   const runExtraction = async (itemId: string, base64Data: string) => {
     const currentSettings = settingsRef.current;
-    const currentLock = batchLockRef.current;
     const useDirectPool = buildPool(currentSettings).length > 0;
 
     if (!useDirectPool && !currentSettings.webAppUrl.trim()) {
@@ -162,26 +150,10 @@ function MainApp() {
       }
       const durationMs = Date.now() - started;
       const rawSchool = (ex.schoolName || '').trim().toUpperCase();
-      // "BSHS 10" -> BAGONG SILANGAN HIGH SCHOOL; "GR. 10" -> "" so the default school is used and it gets flagged
+      // Only for Verify's "Paper says ..." chip; the row always goes to the school picked before scanning.
       const aiSchool = normalizeSchoolName(rawSchool);
       const aiSection = (ex.gradeSection || '').trim().toUpperCase();
       const aiAdviser = (ex.adviserName || '').trim().toUpperCase();
-
-      // Smart Per-Field Pin:
-      // - If pinned: use pinned value (and Verify screen shows a 1-tap mismatch chip if paper differs)
-      // - If unlocked (default): use AI reading from paper, falling back to default ONLY if paper is blank
-      const resolvedSchool =
-        currentLock.lockSchool && currentLock.schoolName
-          ? currentLock.schoolName
-          : aiSchool || currentLock.schoolName || '';
-      const resolvedSection =
-        currentLock.lockSection && currentLock.gradeSection
-          ? currentLock.gradeSection
-          : aiSection || '';
-      const resolvedAdviser =
-        currentLock.lockAdviser && currentLock.adviserName
-          ? currentLock.adviserName
-          : aiAdviser || '';
 
       const merged: ReservationData = normalizeReservation({
         consentChecked: ex.consentChecked ?? true,
@@ -196,18 +168,14 @@ function MainApp() {
         studentContact: ex.studentContact || '',
         guardianName: ex.guardianName || '',
         guardianContact: ex.guardianContact || '',
-        schoolName: resolvedSchool,
-        gradeSection: resolvedSection,
-        adviserName: resolvedAdviser,
+        schoolName: '', // set per item below to the school picked when it was captured
+        gradeSection: aiSection,
+        adviserName: aiAdviser,
       });
 
       // Fields the cleanup emptied: tell the encoder what was on the paper.
       const extraFlags: string[] = [];
       const extraReasons: string[] = [];
-      if (rawSchool && !aiSchool) {
-        extraFlags.push('schoolName');
-        extraReasons.push(`School line read as "${rawSchool}" (a grade?), pick the school`);
-      }
       const rawEmail = String(ex.email || '').trim();
       if (rawEmail && !merged.email) {
         extraFlags.push('email');
@@ -220,7 +188,7 @@ function MainApp() {
             ? {
                 ...i,
                 status: 'READY',
-                extracted: merged,
+                extracted: { ...merged, schoolName: i.extracted.schoolName },
                 aiDetected: {
                   schoolName: aiSchool,
                   gradeSection: aiSection,
@@ -290,7 +258,7 @@ function MainApp() {
       // base64 lives only in the pending job, not in state: dozens of ~300 KB strings in state waste phone memory.
       capturedAt: new Date().toISOString(),
       status: 'QUEUED',
-      extracted: createEmptyReservation(batchLock),
+      extracted: createEmptyReservation(selectedSchool),
       flaggedFields: [],
       flagReasons: [],
     };
@@ -502,14 +470,14 @@ function MainApp() {
     [approvedQueue]
   );
 
-  const headerSubtitle = useMemo(() => {
-    const pinned: string[] = [];
-    if (batchLock.lockSchool && batchLock.schoolName) pinned.push(batchLock.schoolName);
-    if (batchLock.lockSection && batchLock.gradeSection) pinned.push(batchLock.gradeSection);
-    if (batchLock.lockAdviser && batchLock.adviserName) pinned.push(batchLock.adviserName);
-    if (pinned.length === 0) return 'AI Auto-Read Mode (reads each form)';
-    return `🔒 ${pinned.join(' • ')}`;
-  }, [batchLock]);
+  const headerSubtitle = selectedSchool
+    ? `Target Tab: ${selectedSchool}`
+    : 'Choose a school to start scanning';
+
+  const handleSelectSchool = (school: string) => {
+    setSelectedSchool(school);
+    if (!settings.knownSchools.includes(school)) rememberRecents({ schoolName: school });
+  };
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
@@ -555,12 +523,10 @@ function MainApp() {
       <View style={styles.body}>
         {activeTab === 'scan' && (
           <ScanScreen
-            batchLock={batchLock}
+            selectedSchool={selectedSchool}
             knownSchools={settings.knownSchools}
-            recentAdvisers={settings.recentAdvisers}
-            recentSections={settings.recentSections}
             scanQueue={scanQueue}
-            onChangeBatchLock={setBatchLock}
+            onSelectSchool={handleSelectSchool}
             onCapturePhoto={handleCapturePhoto}
             onRetryPendingExtractions={() => void handleRetryPendingExtractions()}
             onClearFailedScans={handleClearFailedScans}
@@ -582,7 +548,7 @@ function MainApp() {
         )}
         {activeTab === 'manual' && (
           <ManualScreen
-            batchLock={batchLock}
+            selectedSchool={selectedSchool}
             knownSchools={settings.knownSchools}
             recentAdvisers={settings.recentAdvisers}
             recentSections={settings.recentSections}

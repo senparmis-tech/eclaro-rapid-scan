@@ -66,15 +66,6 @@ export interface VisionProviderConfig {
   baseUrl: string;
 }
 
-export interface BatchLockState {
-  lockSchool: boolean;
-  lockSection: boolean;
-  lockAdviser: boolean;
-  schoolName: string;
-  gradeSection: string;
-  adviserName: string;
-}
-
 export interface AppSettings {
   webAppUrl: string;
   apiSecret: string;
@@ -112,16 +103,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   visionProviders: {},
 };
 
-export const DEFAULT_BATCH_LOCK: BatchLockState = {
-  lockSchool: false,
-  lockSection: false,
-  lockAdviser: false,
-  schoolName: 'BAGONG SILANGAN HIGH SCHOOL',
-  gradeSection: '',
-  adviserName: '',
-};
-
-export function createEmptyReservation(lock?: BatchLockState): ReservationData {
+export function createEmptyReservation(schoolName = ''): ReservationData {
   return {
     consentChecked: true,
     lastName: '',
@@ -135,9 +117,9 @@ export function createEmptyReservation(lock?: BatchLockState): ReservationData {
     studentContact: '',
     guardianName: '',
     guardianContact: '',
-    schoolName: lock?.lockSchool ? lock.schoolName : DEFAULT_SCHOOLS[0],
-    gradeSection: lock?.lockSection ? lock.gradeSection : '',
-    adviserName: lock?.lockAdviser ? lock.adviserName : '',
+    schoolName,
+    gradeSection: '',
+    adviserName: '',
   };
 }
 

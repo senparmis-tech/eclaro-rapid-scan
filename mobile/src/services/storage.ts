@@ -2,15 +2,12 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   AppSettings,
   ApprovedRecord,
-  BatchLockState,
-  DEFAULT_BATCH_LOCK,
   DEFAULT_SETTINGS,
   ScannedFormItem,
 } from '../types/reservation';
 
 const KEYS = {
   SETTINGS: '@eclaro/settings_v1',
-  BATCH_LOCK: '@eclaro/batch_lock_v1',
   SCAN_QUEUE: '@eclaro/scan_queue_v1',
   APPROVED_QUEUE: '@eclaro/approved_queue_v1',
 };
@@ -27,20 +24,6 @@ export async function loadSettings(): Promise<AppSettings> {
 
 export async function saveSettings(settings: AppSettings): Promise<void> {
   await AsyncStorage.setItem(KEYS.SETTINGS, JSON.stringify(settings));
-}
-
-export async function loadBatchLock(): Promise<BatchLockState> {
-  try {
-    const raw = await AsyncStorage.getItem(KEYS.BATCH_LOCK);
-    if (!raw) return DEFAULT_BATCH_LOCK;
-    return { ...DEFAULT_BATCH_LOCK, ...JSON.parse(raw) };
-  } catch {
-    return DEFAULT_BATCH_LOCK;
-  }
-}
-
-export async function saveBatchLock(lock: BatchLockState): Promise<void> {
-  await AsyncStorage.setItem(KEYS.BATCH_LOCK, JSON.stringify(lock));
 }
 
 export async function loadScanQueue(): Promise<ScannedFormItem[]> {

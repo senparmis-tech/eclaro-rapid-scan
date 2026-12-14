@@ -13,7 +13,6 @@ import {
   View,
 } from 'react-native';
 import {
-  BatchLockState,
   createEmptyReservation,
   normalizeReservation,
   ReservationData,
@@ -21,7 +20,7 @@ import {
 } from '../types/reservation';
 
 interface ManualScreenProps {
-  batchLock: BatchLockState;
+  selectedSchool: string;
   knownSchools: string[];
   recentAdvisers: string[];
   recentSections: string[];
@@ -36,7 +35,7 @@ type InputRef = React.ComponentRef<typeof TextInput>;
 let savedDraft: ReservationData | null = null;
 
 export function ManualScreen({
-  batchLock,
+  selectedSchool,
   knownSchools,
   recentAdvisers,
   recentSections,
@@ -44,7 +43,7 @@ export function ManualScreen({
   onSaveRecord,
 }: ManualScreenProps) {
   const [form, setForm] = useState<ReservationData>(
-    () => savedDraft ?? createEmptyReservation(batchLock)
+    () => savedDraft ?? createEmptyReservation(selectedSchool)
   );
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
 
@@ -67,14 +66,10 @@ export function ManualScreen({
   const sectionRef = useRef<InputRef>(null);
   const adviserRef = useRef<InputRef>(null);
 
+  // Follow the school picked on the Scan tab, so Manual and Scan target the same tab.
   useEffect(() => {
-    setForm((prev) => ({
-      ...prev,
-      schoolName: batchLock.lockSchool ? batchLock.schoolName : prev.schoolName,
-      gradeSection: batchLock.lockSection ? batchLock.gradeSection : prev.gradeSection,
-      adviserName: batchLock.lockAdviser ? batchLock.adviserName : prev.adviserName,
-    }));
-  }, [batchLock]);
+    if (selectedSchool) setForm((prev) => ({ ...prev, schoolName: selectedSchool }));
+  }, [selectedSchool]);
 
   const updateField = <K extends keyof ReservationData>(key: K, value: ReservationData[K]) => {
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -147,7 +142,7 @@ export function ManualScreen({
       onSaveRecord(cleaned);
       // Next form is usually from the same class: keep school, section and adviser.
       setForm({
-        ...createEmptyReservation(batchLock),
+        ...createEmptyReservation(selectedSchool),
         schoolName: cleaned.schoolName,
         gradeSection: cleaned.gradeSection,
         adviserName: cleaned.adviserName,
@@ -611,7 +606,7 @@ export function ManualScreen({
       <View style={styles.buttonRow}>
         <TouchableOpacity
           style={styles.clearBtn}
-          onPress={() => setForm(createEmptyReservation(batchLock))}
+          onPress={() => setForm(createEmptyReservation(selectedSchool))}
         >
           <Text style={styles.clearBtnText}>Clear</Text>
         </TouchableOpacity>

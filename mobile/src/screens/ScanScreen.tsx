@@ -6,7 +6,6 @@ import {
   Platform,
   ScrollView,
   StyleSheet,
-  Switch,
   Text,
   TextInput,
   TouchableOpacity,
@@ -21,15 +20,13 @@ import DocumentScanner, {
   ResponseType,
   ScanDocumentResponseStatus,
 } from 'react-native-document-scanner-plugin';
-import { BatchLockState, ScannedFormItem } from '../types/reservation';
+import { DEFAULT_SCHOOLS, normalizeSchoolName, ScannedFormItem } from '../types/reservation';
 
 interface ScanScreenProps {
-  batchLock: BatchLockState;
+  selectedSchool: string;
   knownSchools: string[];
-  recentAdvisers: string[];
-  recentSections: string[];
   scanQueue: ScannedFormItem[];
-  onChangeBatchLock: (next: BatchLockState) => void;
+  onSelectSchool: (school: string) => void;
   onCapturePhoto: (photoUri: string, photoBase64: string) => void;
   onRetryPendingExtractions: () => void;
   onClearFailedScans: () => void;
@@ -37,12 +34,10 @@ interface ScanScreenProps {
 }
 
 export function ScanScreen({
-  batchLock,
+  selectedSchool,
   knownSchools,
-  recentAdvisers,
-  recentSections,
   scanQueue,
-  onChangeBatchLock,
+  onSelectSchool,
   onCapturePhoto,
   onRetryPendingExtractions,
   onClearFailedScans,
@@ -54,14 +49,10 @@ export function ScanScreen({
   const [importingGallery, setImportingGallery] = useState(false);
   const [torchOn, setTorchOn] = useState(false);
   const [autoCropFrame, setAutoCropFrame] = useState(true);
-  const [showCustomSchool, setShowCustomSchool] = useState(false);
-  const [showPinDrawer, setShowPinDrawer] = useState(false);
+  const [picking, setPicking] = useState(false);
+  const [customSchool, setCustomSchool] = useState('');
   const cameraRef = useRef<CameraView | null>(null);
-
-  const pinnedCount =
-    (batchLock.lockSchool ? 1 : 0) +
-    (batchLock.lockSection ? 1 : 0) +
-    (batchLock.lockAdviser ? 1 : 0);
+  const schoolChoices = Array.from(new Set([...knownSchools, ...DEFAULT_SCHOOLS]));
 
   const readyCount = scanQueue.filter((i) => i.status === 'READY').length;
   const extractingCount = scanQueue.filter(
@@ -214,6 +205,101 @@ export function ScanScreen({
     }
   };
 
+  const chooseSchool = (school: string) => {
+    void Haptics.selectionAsync();
+    setPicking(false);
+    setCustomSchool('');
+    onSelectSchool(school);
+  };
+
+  const handleAddSchool = () => {
+    const typed = customSchool.trim().toUpperCase().replace(/\s+/g, ' ');
+    if (!typed) return;
+    // Same cleanup as the Google Sheet, so "BSHS" or "Batasan HS" can't start a second tab.
+    const name = normalizeSchoolName(typed).replace(/[[\]*?/\\:]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!name) {
+      Alert.alert('That looks like a grade', `"${typed}" is a grade or section, not a school name.`);
+      return;
+    }
+    const known = schoolChoices.find((s) => s === name);
+    if (known) {
+      chooseSchool(known);
+      return;
+    }
+    Alert.alert(
+      'Create a new school tab?',
+      `"${name}" is not in the list. Scanned forms will go to a NEW Google Sheet tab with this exact name.\n\nCheck the spelling first.`,
+      [
+        { text: 'Fix spelling', style: 'cancel' },
+        { text: 'Yes, use it', onPress: () => chooseSchool(name) },
+      ]
+    );
+  };
+
+  if (!selectedSchool || picking) {
+    return (
+      <KeyboardAvoidingView
+        style={styles.container}
+        behavior="padding"
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 80}
+      >
+        <ScrollView
+          style={styles.container}
+          contentContainerStyle={styles.pickerContent}
+          keyboardShouldPersistTaps="handled"
+        >
+          <Text style={styles.pickerTitle}>Scanning Reservation Forms for Which School?</Text>
+          <Text style={styles.pickerSub}>Every scanned form will land in this exact Google Sheet tab.</Text>
+
+          {schoolChoices.map((school) => {
+            const active = school === selectedSchool;
+            return (
+              <TouchableOpacity
+                key={school}
+                style={[styles.schoolBtn, active && styles.schoolBtnActive]}
+                onPress={() => chooseSchool(school)}
+              >
+                <Ionicons name="school-outline" size={22} color={active ? '#ffffff' : '#1d4ed8'} />
+                <Text style={[styles.schoolBtnText, active && styles.schoolBtnTextActive]}>{school}</Text>
+                <Ionicons name="chevron-forward" size={20} color={active ? '#ffffff' : '#94a3b8'} />
+              </TouchableOpacity>
+            );
+          })}
+
+          <View style={styles.addSchoolBox}>
+            <Text style={styles.sectionLabel}>+ Add Another School</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="FULL SCHOOL NAME, e.g. COMMONWEALTH HIGH SCHOOL"
+              placeholderTextColor="#94a3b8"
+              autoCapitalize="characters"
+              multiline
+              scrollEnabled={false}
+              returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={handleAddSchool}
+              value={customSchool}
+              onChangeText={(t) => setCustomSchool(t.toUpperCase())}
+            />
+            <TouchableOpacity
+              style={[styles.addSchoolBtn, !customSchool.trim() && styles.disabledBtn]}
+              disabled={!customSchool.trim()}
+              onPress={handleAddSchool}
+            >
+              <Text style={styles.addSchoolBtnText}>Use This School</Text>
+            </TouchableOpacity>
+          </View>
+
+          {selectedSchool ? (
+            <TouchableOpacity style={styles.cancelPick} onPress={() => setPicking(false)}>
+              <Text style={styles.cancelPickText}>Keep scanning for {selectedSchool}</Text>
+            </TouchableOpacity>
+          ) : null}
+        </ScrollView>
+      </KeyboardAvoidingView>
+    );
+  }
+
   return (
     <KeyboardAvoidingView
       style={styles.container}
@@ -225,6 +311,18 @@ export function ScanScreen({
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
       >
+        {/* Target school: every scan from here goes to this tab */}
+        <View style={styles.targetBar}>
+          <Ionicons name="school" size={18} color="#1d4ed8" />
+          <View style={styles.flex1}>
+            <Text style={styles.targetLabel}>Scanning for:</Text>
+            <Text style={styles.targetName} numberOfLines={2}>{selectedSchool}</Text>
+          </View>
+          <TouchableOpacity style={styles.changeBtn} onPress={() => setPicking(true)}>
+            <Text style={styles.changeBtnText}>Change School</Text>
+          </TouchableOpacity>
+        </View>
+
         {/* TOP: Live AI Extraction Queue Bar */}
         <View style={styles.statusCard}>
           <View style={styles.rowBetween}>
@@ -378,267 +476,6 @@ export function ScanScreen({
           )}
         </TouchableOpacity>
 
-        {/* Smart Per-Field Pin Card (Collapsible — Default is AI Auto-Read!) */}
-        <View style={styles.card}>
-          <TouchableOpacity
-            style={styles.rowBetween}
-            onPress={() => setShowPinDrawer((v) => !v)}
-          >
-            <View style={styles.flex1}>
-              <Text style={styles.cardTitle}>
-                {pinnedCount === 0
-                  ? '✨ AI Auto-Read Mode (No Fields Pinned)'
-                  : `🔒 ${pinnedCount} Field${pinnedCount === 1 ? '' : 's'} Pinned`}
-              </Text>
-              <Text style={styles.mutedText}>
-                {pinnedCount === 0
-                  ? 'Reads School, Section & Adviser from each paper (safe for mixed stacks).'
-                  : 'Tap to change which fields stay pinned vs. AI auto-read.'}
-              </Text>
-            </View>
-            <Ionicons
-              name={showPinDrawer ? 'chevron-up' : 'chevron-down'}
-              size={20}
-              color="#475569"
-            />
-          </TouchableOpacity>
-
-          {showPinDrawer && (
-            <View style={styles.pinDrawerBody}>
-              {/* Field 1: School Pin */}
-              <View style={styles.pinBlock}>
-                <View style={styles.rowBetween}>
-                  <Text style={styles.sectionLabel}>Name of School</Text>
-                  <TouchableOpacity
-                    style={[styles.pinToggle, batchLock.lockSchool && styles.pinToggleOn]}
-                    onPress={() =>
-                      onChangeBatchLock({ ...batchLock, lockSchool: !batchLock.lockSchool })
-                    }
-                  >
-                    <Ionicons
-                      name={batchLock.lockSchool ? 'lock-closed' : 'lock-open-outline'}
-                      size={13}
-                      color={batchLock.lockSchool ? '#ffffff' : '#334155'}
-                    />
-                    <Text
-                      style={[
-                        styles.pinToggleText,
-                        batchLock.lockSchool && styles.pinToggleTextOn,
-                      ]}
-                    >
-                      {batchLock.lockSchool ? 'Pinned' : 'AI Auto-Read'}
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  keyboardShouldPersistTaps="handled"
-                  style={styles.pillRow}
-                >
-                  {knownSchools.map((school) => {
-                    const active = batchLock.schoolName === school && !showCustomSchool;
-                    return (
-                      <TouchableOpacity
-                        key={school}
-                        style={[styles.pill, active && styles.pillActive]}
-                        onPress={() => {
-                          setShowCustomSchool(false);
-                          onChangeBatchLock({
-                            ...batchLock,
-                            schoolName: school,
-                            lockSchool: true,
-                          });
-                        }}
-                      >
-                        <Text style={[styles.pillText, active && styles.pillTextActive]}>
-                          {school}
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-                  <TouchableOpacity
-                    style={[styles.pill, showCustomSchool && styles.pillActive]}
-                    onPress={() => setShowCustomSchool(true)}
-                  >
-                    <Text style={[styles.pillText, showCustomSchool && styles.pillTextActive]}>
-                      + Custom School
-                    </Text>
-                  </TouchableOpacity>
-                </ScrollView>
-
-                {showCustomSchool && (
-                  <TextInput
-                    style={styles.input}
-                    placeholder="NEW SCHOOL NAME (AUTO-CREATES TAB)"
-                    placeholderTextColor="#94a3b8"
-                    autoCapitalize="characters"
-                    multiline
-                    scrollEnabled={false}
-                    value={batchLock.schoolName}
-                    onChangeText={(text) =>
-                      onChangeBatchLock({
-                        ...batchLock,
-                        schoolName: text.replace(/\n/g, ' ').toUpperCase(),
-                      })
-                    }
-                  />
-                )}
-              </View>
-
-              {/* Field 2: Grade / Section Pin */}
-              <View style={styles.pinBlock}>
-                <View style={styles.rowBetween}>
-                  <Text style={styles.sectionLabel}>Grade / Section</Text>
-                  <TouchableOpacity
-                    style={[styles.pinToggle, batchLock.lockSection && styles.pinToggleOn]}
-                    onPress={() =>
-                      onChangeBatchLock({ ...batchLock, lockSection: !batchLock.lockSection })
-                    }
-                  >
-                    <Ionicons
-                      name={batchLock.lockSection ? 'lock-closed' : 'lock-open-outline'}
-                      size={13}
-                      color={batchLock.lockSection ? '#ffffff' : '#334155'}
-                    />
-                    <Text
-                      style={[
-                        styles.pinToggleText,
-                        batchLock.lockSection && styles.pinToggleTextOn,
-                      ]}
-                    >
-                      {batchLock.lockSection ? 'Pinned' : 'AI Auto-Read'}
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-
-                {recentSections.length > 0 && (
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    keyboardShouldPersistTaps="handled"
-                    style={styles.pillRow}
-                  >
-                    {recentSections.map((sec) => {
-                      const active = batchLock.gradeSection === sec;
-                      return (
-                        <TouchableOpacity
-                          key={sec}
-                          style={[styles.pill, active && styles.pillActive]}
-                          onPress={() =>
-                            onChangeBatchLock({
-                              ...batchLock,
-                              gradeSection: sec,
-                              lockSection: true,
-                            })
-                          }
-                        >
-                          <Text style={[styles.pillText, active && styles.pillTextActive]}>
-                            ⚡ {sec}
-                          </Text>
-                        </TouchableOpacity>
-                      );
-                    })}
-                  </ScrollView>
-                )}
-                <TextInput
-                  style={styles.input}
-                  placeholder="e.g. 10 - DIGNITY"
-                  placeholderTextColor="#94a3b8"
-                  autoCapitalize="characters"
-                  value={batchLock.gradeSection}
-                  onChangeText={(text) =>
-                    onChangeBatchLock({ ...batchLock, gradeSection: text.toUpperCase() })
-                  }
-                />
-              </View>
-
-              {/* Field 3: Adviser Pin */}
-              <View style={styles.pinBlock}>
-                <View style={styles.rowBetween}>
-                  <Text style={styles.sectionLabel}>Name of Adviser</Text>
-                  <TouchableOpacity
-                    style={[styles.pinToggle, batchLock.lockAdviser && styles.pinToggleOn]}
-                    onPress={() =>
-                      onChangeBatchLock({ ...batchLock, lockAdviser: !batchLock.lockAdviser })
-                    }
-                  >
-                    <Ionicons
-                      name={batchLock.lockAdviser ? 'lock-closed' : 'lock-open-outline'}
-                      size={13}
-                      color={batchLock.lockAdviser ? '#ffffff' : '#334155'}
-                    />
-                    <Text
-                      style={[
-                        styles.pinToggleText,
-                        batchLock.lockAdviser && styles.pinToggleTextOn,
-                      ]}
-                    >
-                      {batchLock.lockAdviser ? 'Pinned' : 'AI Auto-Read'}
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-
-                {recentAdvisers.length > 0 && (
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    keyboardShouldPersistTaps="handled"
-                    style={styles.pillRow}
-                  >
-                    {recentAdvisers.map((adv) => {
-                      const active = batchLock.adviserName === adv;
-                      return (
-                        <TouchableOpacity
-                          key={adv}
-                          style={[styles.pill, active && styles.pillActive]}
-                          onPress={() =>
-                            onChangeBatchLock({
-                              ...batchLock,
-                              adviserName: adv,
-                              lockAdviser: true,
-                            })
-                          }
-                        >
-                          <Text style={[styles.pillText, active && styles.pillTextActive]}>
-                            ⚡ {adv}
-                          </Text>
-                        </TouchableOpacity>
-                      );
-                    })}
-                  </ScrollView>
-                )}
-                <TextInput
-                  style={styles.input}
-                  placeholder="ADVISER NAME"
-                  placeholderTextColor="#94a3b8"
-                  autoCapitalize="characters"
-                  value={batchLock.adviserName}
-                  onChangeText={(text) =>
-                    onChangeBatchLock({ ...batchLock, adviserName: text.toUpperCase() })
-                  }
-                />
-              </View>
-
-              {pinnedCount > 0 && (
-                <TouchableOpacity
-                  style={styles.unpinAllBtn}
-                  onPress={() =>
-                    onChangeBatchLock({
-                      ...batchLock,
-                      lockSchool: false,
-                      lockSection: false,
-                      lockAdviser: false,
-                    })
-                  }
-                >
-                  <Text style={styles.unpinAllText}>Unlock All (Back to AI Auto-Read)</Text>
-                </TouchableOpacity>
-              )}
-            </View>
-          )}
-        </View>
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -647,6 +484,63 @@ export function ScanScreen({
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#f1f5f9' },
   content: { padding: 12, gap: 10, paddingBottom: 110 },
+  pickerContent: { padding: 16, gap: 10, paddingBottom: 110 },
+  pickerTitle: { fontSize: 20, fontWeight: '800', color: '#0f172a', marginTop: 4 },
+  pickerSub: { fontSize: 13, color: '#475569', marginBottom: 6 },
+  schoolBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: '#ffffff',
+    borderWidth: 1.5,
+    borderColor: '#bfdbfe',
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 18,
+  },
+  schoolBtnActive: { backgroundColor: '#1d4ed8', borderColor: '#1d4ed8' },
+  schoolBtnText: { flex: 1, fontSize: 16, fontWeight: '800', color: '#0f172a' },
+  schoolBtnTextActive: { color: '#ffffff' },
+  addSchoolBox: {
+    marginTop: 10,
+    backgroundColor: '#ffffff',
+    borderRadius: 12,
+    padding: 12,
+    gap: 8,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+  },
+  addSchoolBtn: {
+    backgroundColor: '#0f172a',
+    paddingVertical: 10,
+    borderRadius: 10,
+    alignItems: 'center',
+  },
+  addSchoolBtnText: { color: '#ffffff', fontSize: 13, fontWeight: '700' },
+  cancelPick: { alignItems: 'center', paddingVertical: 12 },
+  cancelPickText: { color: '#1d4ed8', fontSize: 13, fontWeight: '700' },
+  targetBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: '#eff6ff',
+    borderWidth: 1.5,
+    borderColor: '#93c5fd',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  targetLabel: { fontSize: 11, fontWeight: '700', color: '#475569' },
+  targetName: { fontSize: 14, fontWeight: '800', color: '#1e3a8a' },
+  changeBtn: {
+    backgroundColor: '#ffffff',
+    borderWidth: 1,
+    borderColor: '#1d4ed8',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+  },
+  changeBtnText: { color: '#1d4ed8', fontSize: 12, fontWeight: '800' },
   statusCard: {
     backgroundColor: '#ffffff',
     borderRadius: 12,
@@ -712,68 +606,13 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   galleryBtnText: { color: '#1d4ed8', fontSize: 11, fontWeight: '800' },
-  card: {
-    backgroundColor: '#ffffff',
-    borderRadius: 14,
-    padding: 12,
-    gap: 8,
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
-  },
   rowBetween: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 8,
   },
-  switchRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  cardTitle: { fontSize: 13, fontWeight: '800', color: '#0f172a' },
-  pinDrawerBody: {
-    marginTop: 8,
-    paddingTop: 10,
-    borderTopWidth: 1,
-    borderColor: '#e2e8f0',
-    gap: 12,
-  },
-  pinBlock: { gap: 4 },
-  pinToggle: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 999,
-    backgroundColor: '#f1f5f9',
-    borderWidth: 1,
-    borderColor: '#cbd5e1',
-  },
-  pinToggleOn: { backgroundColor: '#1d4ed8', borderColor: '#1d4ed8' },
-  pinToggleText: { fontSize: 11, fontWeight: '700', color: '#334155' },
-  pinToggleTextOn: { color: '#ffffff' },
-  unpinAllBtn: {
-    paddingVertical: 9,
-    borderRadius: 10,
-    backgroundColor: '#f1f5f9',
-    borderWidth: 1,
-    borderColor: '#cbd5e1',
-    alignItems: 'center',
-  },
-  unpinAllText: { fontSize: 12, fontWeight: '700', color: '#334155' },
   sectionLabel: { fontSize: 11, fontWeight: '700', color: '#475569', marginBottom: 4 },
-  mutedText: { fontSize: 12, color: '#64748b' },
-  pillRow: { flexDirection: 'row', marginBottom: 6 },
-  pill: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: '#cbd5e1',
-    backgroundColor: '#f8fafc',
-    marginRight: 6,
-  },
-  pillActive: { backgroundColor: '#1d4ed8', borderColor: '#1d4ed8' },
-  pillText: { fontSize: 11, fontWeight: '600', color: '#334155' },
-  pillTextActive: { color: '#ffffff' },
   flex1: { flex: 1 },
   input: {
     borderWidth: 1,
