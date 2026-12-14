@@ -520,7 +520,7 @@ function VisionKeyPoolCard({ settings, onUpdateSettings }: SettingsScreenProps) 
         <View style={styles.statusBox}>
           {results.map((r, i) => (
             <Text key={i} style={styles.statusText}>
-              {r.ok ? '✅' : '❌'} {r.label} {r.keyHint} — {r.ok ? `Ready (${r.ms} ms)` : r.error}
+              {r.ok ? '✅' : '❌'} {r.label} {r.keyHint} — {r.ok ? `Ready (${r.ms} ms${r.model ? ` · ${r.model}` : ''})` : r.error}
             </Text>
           ))}
         </View>

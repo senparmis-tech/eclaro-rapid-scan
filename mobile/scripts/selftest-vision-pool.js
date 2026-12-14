@@ -11,12 +11,24 @@ m._compile(js, 'visionPool.js');
 const P = m.exports;
 const good = JSON.stringify({ lastName: 'DELA CRUZ', firstName: 'JUAN', age: 16, consentChecked: 'false', flaggedFields: [], flagReasons: [] });
 let calls = [];
-global.fetch = async (url, init) => {
-  calls.push(url);
+let geminiMode = '429';
+global.fetch = async (url, init = {}) => {
+  const req = init.body ? JSON.parse(init.body) : {};
+  calls.push({ url, req });
   const body = (status, obj) => ({ ok: status < 300, status, text: async () => JSON.stringify(obj), json: async () => obj });
-  if (url.includes('generativelanguage')) return body(429, { error: { message: 'quota' } });
-  if (url.includes('groq')) return body(200, { choices: [{ message: { content: '```json\n' + good + '\n```' } }] });
-  if (url.includes('mistral')) return body(401, {});
+  if (url.includes('generativelanguage')) {
+    if (geminiMode === '429') return body(429, { error: { message: 'quota' } });
+    // Model that refuses thinkingBudget 0: must be retried without thinkingConfig
+    if (req.generationConfig && req.generationConfig.thinkingConfig)
+      return body(400, { error: { message: 'Budget 0 is invalid. This model only works in thinking mode.' } });
+    return body(200, { candidates: [{ content: { parts: [{ text: good }] } }] });
+  }
+  if (url.endsWith('groq.com/openai/v1/models')) return body(200, { data: [{ id: 'whisper-large-v3' }, { id: 'qwen/qwen3.9-vl-32b' }] });
+  if (url.includes('groq')) {
+    if (req.model !== 'qwen/qwen3.9-vl-32b') return body(404, { error: { message: 'model not found' } });
+    return body(200, { choices: [{ message: { content: '<think>maybe {"x":1}?</think>\n```json\n' + good + '\n```' } }] });
+  }
+  if (url.includes('mistral')) return body(402, {});
   throw new Error('unexpected ' + url);
 };
 (async () => {
@@ -24,25 +36,41 @@ global.fetch = async (url, init) => {
   const p = P.parseModelJson('Sure!\n```json\n' + good + '\n```');
   assert.strictEqual(p.age, '16'); assert.strictEqual(p.consentChecked, false); assert.strictEqual(p.middleName, '');
   assert.throws(() => P.parseModelJson('no json here'));
+  assert.strictEqual(P.parseModelJson('<think>{"lastName":"WRONG"}</think>' + good).lastName, 'DELA CRUZ', '<think> stripped');
 
   const settings = { geminiApiKey: 'AIzaA, AIzaB', visionProviders: { groq: { enabled: true, keys: 'gsk1', model: '', baseUrl: '' }, mistral: { enabled: false, keys: 'm1', model: '', baseUrl: '' } } };
   assert.strictEqual(P.buildPool(settings).length, 3, 'disabled mistral excluded, 2 gemini + 1 groq');
   assert.strictEqual(P.poolConcurrency(settings), 3);
 
-  // failover: gemini 429 -> next key -> groq succeeds
+  // failover: gemini 429 -> groq; groq hardcoded models 404 -> live model list -> success
   const r = await P.extractWithPool(settings, 'b64');
-  assert.strictEqual(r.providerUsed, 'Groq'); assert.strictEqual(r.extracted.lastName, 'DELA CRUZ');
+  assert.strictEqual(r.providerUsed, 'Groq'); assert.strictEqual(r.model, 'qwen/qwen3.9-vl-32b'); assert.strictEqual(r.extracted.lastName, 'DELA CRUZ');
   assert.strictEqual(P.countHealthyKeys(settings), 1, 'both gemini keys cooling');
   assert.strictEqual(P.poolConcurrency(settings), 2);
 
   // next scan goes straight to the healthy key
   calls = [];
   await P.extractWithPool(settings, 'b64');
-  assert.ok(calls.every((u) => u.includes('groq')), 'cooling keys skipped');
+  assert.ok(calls.every((c) => c.url.includes('groq')), 'cooling keys skipped');
 
-  // all fail -> per-provider summary
+  // all fail -> per-provider summary with the Mistral tip
   const bad = { geminiApiKey: '', visionProviders: { mistral: { enabled: true, keys: 'm1', model: '', baseUrl: '' } } };
-  await assert.rejects(P.extractWithPool(bad, 'b64'), /Mistral: 401 invalid key/);
+  await assert.rejects(P.extractWithPool(bad, 'b64'), /Mistral: 402 out of credits: activate the free "Experiment" plan/);
+
+  // Gemini: thinkingBudget 0 sent first, retried without it when refused
+  geminiMode = 'thinking-only';
+  calls = [];
+  const g = await P.extractWithPool({ geminiApiKey: 'AIzaC', visionProviders: {} }, 'b64');
+  assert.strictEqual(g.providerUsed, 'Gemini');
+  const gem = calls.filter((c) => c.url.includes('generativelanguage'));
+  assert.deepStrictEqual(gem[0].req.generationConfig.thinkingConfig, { thinkingBudget: 0 });
+  assert.strictEqual(gem[1].req.generationConfig.thinkingConfig, undefined);
+
+  // Test All Keys reports the working model
+  const t = await P.testAllKeys({ geminiApiKey: 'AIzaD', visionProviders: { groq: { enabled: true, keys: 'gsk2', model: '', baseUrl: '' } } });
+  assert.ok(t.every((x) => x.ok), JSON.stringify(t));
+  assert.strictEqual(t.find((x) => x.label === 'Groq').model, 'qwen/qwen3.9-vl-32b');
+  assert.strictEqual(t.find((x) => x.label === 'Gemini').model, 'gemini-flash-latest');
 
   // custom without model/baseUrl is ignored
   assert.strictEqual(P.buildPool({ geminiApiKey: '', visionProviders: { custom: { enabled: true, keys: 'x', model: '', baseUrl: '' } } }).length, 0);

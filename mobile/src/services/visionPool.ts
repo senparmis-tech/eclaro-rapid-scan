@@ -82,15 +82,13 @@ export const PROVIDERS: Record<VisionProviderId, ProviderInfo> = {
     keyUrl: 'https://console.groq.com/keys',
     hint: 'Sign up free, open API Keys, tap "Create API Key", copy the gsk_... key.',
     baseUrl: 'https://api.groq.com/openai/v1',
-    models: [
-      'meta-llama/llama-4-scout-17b-16e-instruct',
-      'meta-llama/llama-4-maverick-17b-128e-instruct',
-    ],
+    // Falls back to listing Groq's live models if these return 404.
+    models: ['qwen/qwen3.8-27b', 'meta-models/muse-spark-open'],
   },
   mistral: {
     label: 'Mistral',
     keyUrl: 'https://console.mistral.ai/api-keys',
-    hint: 'Sign up, choose the free "Experiment" plan, then create an API key.',
+    hint: 'Sign up, activate the free "Experiment" plan under Billing on console.mistral.ai, then create an API key.',
     baseUrl: 'https://api.mistral.ai/v1',
     models: ['mistral-small-latest', 'pixtral-12b-2409'],
   },
@@ -119,7 +117,8 @@ export const PROVIDERS: Record<VisionProviderId, ProviderInfo> = {
 
 export const PROVIDER_ORDER = Object.keys(PROVIDERS) as VisionProviderId[];
 
-const REQUEST_TIMEOUT_MS = 25_000;
+const REQUEST_TIMEOUT_MS = 40_000; // real image extraction
+const TEST_TIMEOUT_MS = 20_000; // Test All Keys
 const SHORT_COOLDOWN_MS = 60_000; // rate limit, overloaded, timeout
 const LONG_COOLDOWN_MS = 5 * 60_000; // bad key, quota gone, model retired
 const MAX_WAIT_FOR_COOLDOWN_MS = 60_000;
@@ -205,22 +204,46 @@ function shortError(status: number, body: string): string {
   return `${status} ${String(detail).slice(0, 80)}`;
 }
 
-async function postJson(url: string, body: unknown, headers: Record<string, string> = {}) {
-  const res = await fetchWithTimeout(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...headers },
-    body: JSON.stringify(body),
-  });
+async function postJson(
+  url: string,
+  body: unknown,
+  headers: Record<string, string> = {},
+  timeoutMs = REQUEST_TIMEOUT_MS
+) {
+  const res = await fetchWithTimeout(
+    url,
+    { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) },
+    timeoutMs
+  );
   const text = await res.text();
   if (!res.ok) throw new PoolHttpError(res.status, shortError(res.status, text));
   return JSON.parse(text);
+}
+
+function isModelMissing(err: unknown): boolean {
+  return (
+    err instanceof PoolHttpError &&
+    (err.status === 404 || (err.status === 400 && /decommission|does not exist/i.test(err.message)))
+  );
+}
+
+/** Adds a fix-it tip to errors the user can solve on the provider's website. */
+function describeError(k: PoolKey, err: unknown): string {
+  const msg = err instanceof Error ? err.message : 'failed';
+  if (k.provider === 'mistral' && err instanceof PoolHttpError && err.status === 402) {
+    return `${msg}: activate the free "Experiment" plan under Billing on console.mistral.ai`;
+  }
+  return msg;
 }
 
 type Extracted = NonNullable<ExtractResult['extracted']>;
 
 /** Strips ``` fences and surrounding chatter, then coerces values to the types the app expects. */
 export function parseModelJson(text: string): Extracted {
-  const cleaned = text.replace(/```(?:json)?/gi, '').trim();
+  const cleaned = text
+    .replace(/<think>[\s\S]*?<\/think>/gi, '') // reasoning models (e.g. Qwen3) may think out loud first
+    .replace(/```(?:json)?/gi, '')
+    .trim();
   const start = cleaned.indexOf('{');
   const end = cleaned.lastIndexOf('}');
   if (start < 0 || end <= start) throw new Error('AI did not return JSON.');
@@ -239,18 +262,33 @@ export function parseModelJson(text: string): Extracted {
 
 const geminiModels = { flash: 'gemini-flash-latest', pro: 'gemini-pro-latest' };
 
-async function geminiPost(key: string, model: string, body: unknown) {
+type GeminiBody = { contents: unknown; generationConfig: Record<string, unknown> };
+
+// Thinking slows OCR a lot; turn it off, but retry with it on for models that require it (e.g. Pro).
+const NO_THINKING = { thinkingConfig: { thinkingBudget: 0 } };
+
+async function geminiPostOnce(url: string, body: GeminiBody, timeoutMs: number) {
+  try {
+    return await postJson(url, body, {}, timeoutMs);
+  } catch (err) {
+    if (!(err instanceof PoolHttpError && err.status === 400 && /thinking/i.test(err.message))) throw err;
+    const { thinkingConfig: _drop, ...generationConfig } = body.generationConfig;
+    return postJson(url, { ...body, generationConfig }, {}, timeoutMs);
+  }
+}
+
+async function geminiPost(key: string, model: string, body: GeminiBody, timeoutMs = REQUEST_TIMEOUT_MS) {
   const path = `models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`;
   const urls = [`${PROVIDERS.gemini.baseUrl}/${path}`];
-  // AQ. keys may be Vertex AI Express keys: same fallback as Code.gs.
+  // AQ. keys may be Vertex AI Express keys: same fallback as Code.gs, plus on timeout.
   if (key.startsWith('AQ.')) urls.push(`https://aiplatform.googleapis.com/v1/publishers/google/${path}`);
   let lastErr: unknown;
   for (const url of urls) {
     try {
-      return await postJson(url, body);
+      return await geminiPostOnce(url, body, timeoutMs);
     } catch (err) {
       lastErr = err;
-      if (!(err instanceof PoolHttpError && [400, 401, 403].includes(err.status))) throw err;
+      if (!(err instanceof PoolHttpError && [0, 400, 401, 403].includes(err.status))) throw err;
     }
   }
   throw lastErr;
@@ -264,7 +302,12 @@ async function geminiExtractOnce(key: string, model: string, base64: string) {
         parts: [{ text: EXTRACTION_PROMPT }, { inlineData: { mimeType: 'image/jpeg', data: base64 } }],
       },
     ],
-    generationConfig: { temperature: 0.1, responseMimeType: 'application/json', responseSchema: GEMINI_SCHEMA },
+    generationConfig: {
+      temperature: 0.1,
+      responseMimeType: 'application/json',
+      responseSchema: GEMINI_SCHEMA,
+      ...NO_THINKING,
+    },
   });
   const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
   if (!text) throw new Error('Gemini returned an empty response.');
@@ -293,15 +336,21 @@ async function discoverGeminiModel(key: string, tier: 'flash' | 'pro'): Promise<
   }
 }
 
-async function geminiWithDiscovery(key: string, tier: 'flash' | 'pro', model: string, base64: string) {
+/** Runs `run` with the model; on 404 finds the newest live model of that tier and tries once more. */
+async function geminiWithDiscovery<T>(
+  key: string,
+  tier: 'flash' | 'pro',
+  model: string,
+  run: (model: string) => Promise<T>
+) {
   try {
-    return { data: await geminiExtractOnce(key, model, base64), model };
+    return { data: await run(model), model };
   } catch (err) {
-    if (!(err instanceof PoolHttpError && err.status === 404)) throw err;
+    if (!isModelMissing(err)) throw err;
     const found = await discoverGeminiModel(key, tier);
     if (!found || found === model) throw err;
     geminiModels[tier] = found;
-    return { data: await geminiExtractOnce(key, found, base64), model: found };
+    return { data: await run(found), model: found };
   }
 }
 
@@ -317,10 +366,11 @@ function shouldEscalateToPro(ex: Extracted): boolean {
 }
 
 async function extractGemini(k: PoolKey, base64: string) {
-  let result = await geminiWithDiscovery(k.key, 'flash', k.model || geminiModels.flash, base64);
+  const read = (model: string) => geminiExtractOnce(k.key, model, base64);
+  let result = await geminiWithDiscovery(k.key, 'flash', k.model || geminiModels.flash, read);
   if (shouldEscalateToPro(result.data)) {
     try {
-      result = await geminiWithDiscovery(k.key, 'pro', geminiModels.pro, base64);
+      result = await geminiWithDiscovery(k.key, 'pro', geminiModels.pro, read);
     } catch {
       // Keep the Flash reading, like Code.gs does.
     }
@@ -348,13 +398,57 @@ async function discoverOpenRouterFree(): Promise<string[]> {
   return openRouterFreeModels ?? [];
 }
 
+// shortcut: fetched once per app session; restart the app if Groq changes its models mid-day.
+let groqVisionModels: string[] | null = null;
+
+async function discoverGroqVision(k: PoolKey): Promise<string[]> {
+  if (groqVisionModels) return groqVisionModels;
+  const res = await fetchWithTimeout(`${k.baseUrl}/models`, { headers: { Authorization: `Bearer ${k.key}` } }, 15_000);
+  if (!res.ok) throw new PoolHttpError(res.status, shortError(res.status, await res.text()));
+  const data = await res.json();
+  groqVisionModels = (data?.data ?? [])
+    .map((m: { id?: string }) => String(m.id || ''))
+    .filter((id: string) => /qwen3\.8|vision|vl|scout|maverick|muse-spark/i.test(id));
+  return groqVisionModels ?? [];
+}
+
+/** Tries each candidate model, moving on only when a model is missing; Groq then lists its live models. */
+async function withModelFallback<T>(k: PoolKey, run: (model: string) => Promise<T>) {
+  const tried = new Set<string>();
+  let lastErr: unknown = new PoolHttpError(404, 'no vision model available');
+  const attempt = async (models: string[]) => {
+    for (const model of models) {
+      if (tried.has(model)) continue;
+      tried.add(model);
+      try {
+        return { data: await run(model), model };
+      } catch (err) {
+        lastErr = err;
+        if (!isModelMissing(err)) throw err;
+      }
+    }
+    return null;
+  };
+  const result =
+    (await attempt(await modelCandidates(k))) ??
+    (k.provider === 'groq' && !k.model ? await attempt(await discoverGroqVision(k)) : null);
+  if (result) return result;
+  throw lastErr;
+}
+
 async function modelCandidates(k: PoolKey): Promise<string[]> {
   if (k.model) return [k.model];
   if (k.provider === 'openrouter') return discoverOpenRouterFree();
   return PROVIDERS[k.provider].models;
 }
 
-async function openAiChat(k: PoolKey, model: string, content: unknown, maxTokens?: number) {
+async function openAiChat(
+  k: PoolKey,
+  model: string,
+  content: unknown,
+  maxTokens?: number,
+  timeoutMs = REQUEST_TIMEOUT_MS
+) {
   const headers: Record<string, string> = { Authorization: `Bearer ${k.key}` };
   if (k.provider === 'openrouter') {
     headers['HTTP-Referer'] = 'https://github.com/senparmis-tech/eclaro-rapid-scan';
@@ -363,7 +457,8 @@ async function openAiChat(k: PoolKey, model: string, content: unknown, maxTokens
   const data = await postJson(
     `${k.baseUrl}/chat/completions`,
     { model, temperature: 0.1, messages: [{ role: 'user', content }], ...(maxTokens ? { max_tokens: maxTokens } : {}) },
-    headers
+    headers,
+    timeoutMs
   );
   const c = data?.choices?.[0]?.message?.content;
   return typeof c === 'string' ? c : Array.isArray(c) ? c.map((p: { text?: string }) => p.text || '').join('') : '';
@@ -374,19 +469,11 @@ async function extractOpenAi(k: PoolKey, base64: string) {
     { type: 'text', text: EXTRACTION_PROMPT + JSON_INSTRUCTIONS },
     { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${base64}` } },
   ];
-  const models = await modelCandidates(k);
-  let lastErr: unknown = new PoolHttpError(404, 'no vision model available');
-  for (const model of models) {
-    try {
-      const text = await openAiChat(k, model, content);
-      if (!text) throw new Error('empty response');
-      return { data: parseModelJson(text), model };
-    } catch (err) {
-      lastErr = err;
-      if (!(err instanceof PoolHttpError && err.status === 404)) throw err;
-    }
-  }
-  throw lastErr;
+  return withModelFallback(k, async (model) => {
+    const text = await openAiChat(k, model, content);
+    if (!text) throw new Error('empty response');
+    return parseModelJson(text);
+  });
 }
 
 // ---------- Dispatcher ----------
@@ -436,7 +523,7 @@ export async function extractWithPool(settings: AppSettings, base64: string): Pr
     } catch (err) {
       const wait = cooldownFor(err);
       if (wait) cooldownUntil.set(next.k.id, Date.now() + wait);
-      errors.push(`${label}: ${err instanceof Error ? err.message : 'failed'}`);
+      errors.push(`${label}: ${describeError(next.k, err)}`);
     }
   }
   throw new Error(errors.join(' | ') || 'No AI vision keys configured.');
@@ -449,6 +536,7 @@ export interface KeyTestResult {
   keyHint: string;
   ok: boolean;
   ms: number;
+  model?: string;
   error?: string;
 }
 
@@ -459,20 +547,24 @@ export async function testAllKeys(settings: AppSettings): Promise<KeyTestResult[
       const keyHint = `…${k.key.slice(-4)}`;
       const t0 = Date.now();
       try {
-        if (k.provider === 'gemini') {
-          await geminiPost(k.key, k.model || geminiModels.flash, {
-            contents: [{ role: 'user', parts: [{ text: 'Reply OK' }] }],
-            generationConfig: { maxOutputTokens: 5 },
-          });
-        } else {
-          const model = (await modelCandidates(k))[0];
-          if (!model) throw new Error('no free vision model found');
-          await openAiChat(k, model, 'Reply OK', 5);
-        }
+        const { model } =
+          k.provider === 'gemini'
+            ? await geminiWithDiscovery(k.key, 'flash', k.model || geminiModels.flash, (m) =>
+                geminiPost(
+                  k.key,
+                  m,
+                  {
+                    contents: [{ role: 'user', parts: [{ text: 'Reply OK' }] }],
+                    generationConfig: { maxOutputTokens: 16, ...NO_THINKING },
+                  },
+                  TEST_TIMEOUT_MS
+                )
+              )
+            : await withModelFallback(k, (m) => openAiChat(k, m, 'Reply OK', 5, TEST_TIMEOUT_MS));
         cooldownUntil.delete(k.id); // a key that passes the test is usable again right away
-        return { label, keyHint, ok: true, ms: Date.now() - t0 };
+        return { label, keyHint, ok: true, ms: Date.now() - t0, model };
       } catch (err) {
-        return { label, keyHint, ok: false, ms: Date.now() - t0, error: err instanceof Error ? err.message : 'failed' };
+        return { label, keyHint, ok: false, ms: Date.now() - t0, error: describeError(k, err) };
       }
     })
   );
