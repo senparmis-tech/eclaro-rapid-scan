@@ -82,7 +82,7 @@ global.fetch = async (url, init = {}) => {
 
   // all fail -> per-provider summary with the Mistral tip
   const bad = { geminiApiKey: '', visionProviders: { mistral: { enabled: true, keys: 'm1', model: '', baseUrl: '' } } };
-  await assert.rejects(P.extractWithPool(bad, 'b64'), /Mistral: 402 out of credits: activate the free "Experiment" plan/);
+  await assert.rejects(P.extractWithPool(bad, 'b64'), /Mistral: 402 out of credits: Mistral API needs a pay-as-you-go plan/);
 
   // Gemini: thinkingBudget 0 sent first, retried without it when refused
   geminiMode = 'thinking-only';

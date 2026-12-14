@@ -92,7 +92,7 @@ export const PROVIDERS: Record<VisionProviderId, ProviderInfo> = {
   mistral: {
     label: 'Mistral',
     keyUrl: 'https://console.mistral.ai/api-keys',
-    hint: 'Sign up, activate the free "Experiment" plan under Billing on console.mistral.ai, then create an API key.',
+    hint: 'Not free: Mistral API keys need a pay-as-you-go plan under Billing on console.mistral.ai.',
     baseUrl: 'https://api.mistral.ai/v1',
     models: ['mistral-small-latest', 'pixtral-12b-2409'],
   },
@@ -235,7 +235,7 @@ function isModelMissing(err: unknown): boolean {
 function describeError(k: PoolKey, err: unknown): string {
   const msg = err instanceof Error ? err.message : 'failed';
   if (k.provider === 'mistral' && err instanceof PoolHttpError && err.status === 402) {
-    return `${msg}: activate the free "Experiment" plan under Billing on console.mistral.ai`;
+    return `${msg}: Mistral API needs a pay-as-you-go plan (no free API access)`;
   }
   return msg;
 }
