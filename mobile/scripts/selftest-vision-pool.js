@@ -16,6 +16,19 @@ function loadTs(rel) {
 const P = loadTs('src/services/visionPool.ts');
 const R = loadTs('src/types/reservation.ts');
 
+// ---- Queue tab "x mins ago" ----
+{
+  const now = Date.parse('2026-12-14T10:00:00Z');
+  const at = (ms) => new Date(now - ms).toISOString();
+  assert.strictEqual(R.timeAgo(at(20e3), now), 'just now');
+  assert.strictEqual(R.timeAgo(at(60e3), now), '1 min ago');
+  assert.strictEqual(R.timeAgo(at(3 * 60e3), now), '3 mins ago');
+  assert.strictEqual(R.timeAgo(at(2 * 3600e3), now), '2 hrs ago');
+  assert.strictEqual(R.timeAgo(at(26 * 3600e3), now), '1 day ago');
+  assert.strictEqual(R.timeAgo(undefined, now), '');
+  assert.strictEqual(R.timeAgo(at(-5e3), now), 'just now');
+}
+
 // ---- data-quality cleanup (reservation.ts) ----
 assert.strictEqual(R.normalizeSchoolName('BSHS 10'), 'BAGONG SILANGAN HIGH SCHOOL');
 assert.strictEqual(R.normalizeSchoolName('bagong silangan nhs'), 'BAGONG SILANGAN HIGH SCHOOL');

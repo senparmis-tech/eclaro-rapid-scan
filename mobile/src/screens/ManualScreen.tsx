@@ -26,6 +26,7 @@ interface ManualScreenProps {
   recentSections: string[];
   existingLrns: Set<string>;
   onSaveRecord: (data: ReservationData) => void;
+  onChangeSchool: () => void;
 }
 
 const AGE_CHIPS = ['15', '16', '17', '18'];
@@ -41,6 +42,7 @@ export function ManualScreen({
   recentSections,
   existingLrns,
   onSaveRecord,
+  onChangeSchool,
 }: ManualScreenProps) {
   const [form, setForm] = useState<ReservationData>(
     () => savedDraft ?? createEmptyReservation(selectedSchool)
@@ -67,9 +69,13 @@ export function ManualScreen({
   const adviserRef = useRef<InputRef>(null);
 
   // Follow the school picked on the Scan tab, so Manual and Scan target the same tab.
+  const [schoolUnlocked, setSchoolUnlocked] = useState(false);
   useEffect(() => {
     if (selectedSchool) setForm((prev) => ({ ...prev, schoolName: selectedSchool }));
+    setSchoolUnlocked(false);
   }, [selectedSchool]);
+  const schoolLocked = Boolean(selectedSchool) && !schoolUnlocked && form.schoolName === selectedSchool;
+  const afterGuardianRef = schoolLocked ? sectionRef : schoolRef;
 
   const updateField = <K extends keyof ReservationData>(key: K, value: ReservationData[K]) => {
     setForm((prev) => ({ ...prev, [key]: value }));
@@ -180,6 +186,18 @@ export function ManualScreen({
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
       >
+        {selectedSchool ? (
+          <View style={styles.targetBar}>
+            <View style={styles.flex1}>
+              <Text style={styles.targetLabel}>Encoding & Scanning for:</Text>
+              <Text style={styles.targetName} numberOfLines={2}>{selectedSchool}</Text>
+            </View>
+            <TouchableOpacity style={styles.changeBtn} onPress={onChangeSchool}>
+              <Text style={styles.changeBtnText}>Change School</Text>
+            </TouchableOpacity>
+          </View>
+        ) : null}
+
         <View style={styles.card}>
           <Text style={styles.title}>Offline Turbo Manual Entry</Text>
           <Text style={styles.subtitle}>
@@ -442,7 +460,7 @@ export function ManualScreen({
               <TouchableOpacity
                 onPress={() => {
                   updateField('guardianContact', form.studentContact);
-                  focusNext(schoolRef);
+                  focusNext(afterGuardianRef);
                 }}
               >
                 <Text style={styles.shortcut}>⚡ Same as Student #</Text>
@@ -455,11 +473,11 @@ export function ManualScreen({
               maxLength={12}
               returnKeyType="next"
               submitBehavior="submit"
-              onSubmitEditing={() => focusNext(schoolRef)}
+              onSubmitEditing={() => focusNext(afterGuardianRef)}
               placeholder="09189876543"
               placeholderTextColor="#94a3b8"
               value={form.guardianContact}
-              onChangeText={(v) => handleDigits('guardianContact', v, 12, schoolRef, isPhPhone)}
+              onChangeText={(v) => handleDigits('guardianContact', v, 12, afterGuardianRef, isPhPhone)}
             />
           </View>
         </View>
@@ -468,6 +486,19 @@ export function ManualScreen({
         <View style={styles.card}>
           <Text style={styles.sectionHeader}>School & Classroom</Text>
 
+          {schoolLocked ? (
+            <View>
+              <View style={styles.rowBetween}>
+                <Text style={styles.label}>Name of School (Target Tab) *</Text>
+                <TouchableOpacity onPress={() => setSchoolUnlocked(true)}>
+                  <Text style={styles.shortcut}>Change</Text>
+                </TouchableOpacity>
+              </View>
+              <View style={styles.lockedSchool}>
+                <Text style={styles.lockedSchoolText}>🔒 {form.schoolName}</Text>
+              </View>
+            </View>
+          ) : (
           <View>
             <View style={styles.rowBetween}>
               <Text style={styles.label}>Name of School (Target Tab) *</Text>
@@ -511,6 +542,7 @@ export function ManualScreen({
               onChangeText={(v) => handleWrappedTextChange('schoolName', v, sectionRef)}
             />
           </View>
+          )}
 
           <View>
             <Text style={styles.label}>Grade / Section</Text>
@@ -699,6 +731,38 @@ const styles = StyleSheet.create({
     marginRight: 6,
   },
   pillActive: { backgroundColor: '#1d4ed8', borderColor: '#1d4ed8' },
+  flex1: { flex: 1 },
+  targetBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: '#eff6ff',
+    borderWidth: 1.5,
+    borderColor: '#93c5fd',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  targetLabel: { fontSize: 11, fontWeight: '700', color: '#475569' },
+  targetName: { fontSize: 14, fontWeight: '800', color: '#1e3a8a' },
+  changeBtn: {
+    backgroundColor: '#ffffff',
+    borderWidth: 1,
+    borderColor: '#1d4ed8',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+  },
+  changeBtnText: { color: '#1d4ed8', fontSize: 12, fontWeight: '800' },
+  lockedSchool: {
+    borderWidth: 1,
+    borderColor: '#93c5fd',
+    backgroundColor: '#eff6ff',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 11,
+  },
+  lockedSchoolText: { fontSize: 14, fontWeight: '800', color: '#1e3a8a' },
   pillText: { fontSize: 12, fontWeight: '600', color: '#334155' },
   pillTextActive: { color: '#ffffff' },
   buttonRow: {

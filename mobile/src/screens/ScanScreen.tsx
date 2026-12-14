@@ -1,8 +1,11 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  FlatList,
+  Image,
   KeyboardAvoidingView,
+  Modal,
   Platform,
   ScrollView,
   StyleSheet,
@@ -24,6 +27,8 @@ import { DEFAULT_SCHOOLS, normalizeSchoolName, ScannedFormItem } from '../types/
 
 interface ScanScreenProps {
   selectedSchool: string;
+  pickingSchool: boolean;
+  onSetPickingSchool: (v: boolean) => void;
   knownSchools: string[];
   scanQueue: ScannedFormItem[];
   onSelectSchool: (school: string) => void;
@@ -35,6 +40,8 @@ interface ScanScreenProps {
 
 export function ScanScreen({
   selectedSchool,
+  pickingSchool: picking,
+  onSetPickingSchool: setPicking,
   knownSchools,
   scanQueue,
   onSelectSchool,
@@ -49,7 +56,9 @@ export function ScanScreen({
   const [importingGallery, setImportingGallery] = useState(false);
   const [torchOn, setTorchOn] = useState(false);
   const [autoCropFrame, setAutoCropFrame] = useState(true);
-  const [picking, setPicking] = useState(false);
+  const [showQueue, setShowQueue] = useState(false);
+  const [zoomUri, setZoomUri] = useState('');
+  const [now, setNow] = useState(Date.now());
   const [customSchool, setCustomSchool] = useState('');
   const cameraRef = useRef<CameraView | null>(null);
   const schoolChoices = Array.from(new Set([...knownSchools, ...DEFAULT_SCHOOLS]));
@@ -61,6 +70,14 @@ export function ScanScreen({
   const failedItems = scanQueue.filter((i) => i.status === 'FAILED');
   const failedCount = failedItems.length;
   const latestError = failedItems[failedItems.length - 1]?.errorMessage || '';
+
+  // 1s timer only while the queue viewer is open; it reads local state and photos, never the AI.
+  useEffect(() => {
+    if (!showQueue) return;
+    setNow(Date.now());
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [showQueue]);
 
   /**
    * Standardizes any captured/imported document image to crisp Ultra-HD JPEG (1600px, 85%)
@@ -323,11 +340,15 @@ export function ScanScreen({
           </TouchableOpacity>
         </View>
 
-        {/* TOP: Live AI Extraction Queue Bar */}
-        <View style={styles.statusCard}>
+        {/* TOP: Live AI Extraction Queue Bar (tap to see each form) */}
+        <TouchableOpacity
+          activeOpacity={0.8}
+          style={styles.statusCard}
+          onPress={() => setShowQueue(true)}
+        >
           <View style={styles.rowBetween}>
             <View style={styles.flex1}>
-              <Text style={styles.statusTitle}>AI Extraction Queue</Text>
+              <Text style={styles.statusTitle}>AI Extraction Queue  ›</Text>
               <Text style={styles.statusCounts}>
                 <Text style={styles.countReady}>{readyCount} ready</Text>
                 {'  •  '}
@@ -362,7 +383,7 @@ export function ScanScreen({
               </TouchableOpacity>
             </View>
           )}
-        </View>
+        </TouchableOpacity>
 
         {/* ULTRA-HD DOCUMENT SCANNER & GALLERY BATCH IMPORT BAR */}
         <View style={styles.proScanRow}>
@@ -375,10 +396,10 @@ export function ScanScreen({
               <ActivityIndicator color="#ffffff" size="small" />
             ) : (
               <>
-                <Ionicons name="scan-outline" size={18} color="#ffffff" />
+                <Ionicons name="scan-outline" size={34} color="#ffffff" />
                 <View style={styles.flex1}>
                   <Text style={styles.autoDocTitle}>Auto-Edge Doc Scan (HD)</Text>
-                  <Text style={styles.autoDocSub}>Auto-crops form • Multi-page sweep</Text>
+                  <Text style={styles.autoDocSub}>Fastest & sharpest • Auto-crops • Multi-page sweep</Text>
                 </View>
               </>
             )}
@@ -393,14 +414,16 @@ export function ScanScreen({
               <ActivityIndicator color="#1d4ed8" size="small" />
             ) : (
               <>
-                <Ionicons name="images-outline" size={18} color="#1d4ed8" />
+                <Ionicons name="images-outline" size={26} color="#1d4ed8" />
                 <Text style={styles.galleryBtnText}>Gallery</Text>
               </>
             )}
           </TouchableOpacity>
         </View>
 
-        {/* Built-in Framed HD Camera Viewfinder */}
+        <Text style={styles.fallbackLabel}>Or use the built-in camera</Text>
+
+        {/* Built-in Framed HD Camera Viewfinder (fallback) */}
         <View style={styles.cameraBox}>
           {!permission ? (
             <View style={styles.permissionBox}>
@@ -477,6 +500,58 @@ export function ScanScreen({
         </TouchableOpacity>
 
       </ScrollView>
+
+      {/* Queue viewer: local photos and status only */}
+      <Modal visible={showQueue} animationType="slide" onRequestClose={() => setShowQueue(false)}>
+        <View style={styles.queueModal}>
+          <View style={styles.queueHeader}>
+            <Text style={styles.queueTitle}>Forms in AI Queue ({scanQueue.length})</Text>
+            <TouchableOpacity onPress={() => setShowQueue(false)}>
+              <Ionicons name="close" size={26} color="#0f172a" />
+            </TouchableOpacity>
+          </View>
+          <FlatList
+            data={[...scanQueue].reverse()}
+            extraData={now}
+            keyExtractor={(i) => i.id}
+            contentContainerStyle={styles.queueList}
+            ListEmptyComponent={<Text style={styles.queueEmpty}>No forms in the queue.</Text>}
+            renderItem={({ item }) => {
+              const secs = Math.max(0, Math.floor((now - Date.parse(item.capturedAt)) / 1000));
+              const name = [item.extracted.lastName, item.extracted.firstName].filter(Boolean).join(', ');
+              return (
+                <View style={styles.queueRow}>
+                  <TouchableOpacity onPress={() => setZoomUri(item.photoUri)}>
+                    <Image source={{ uri: item.photoUri }} style={styles.thumb} />
+                  </TouchableOpacity>
+                  <View style={styles.flex1}>
+                    <View style={[styles.badge, styles[`badge${item.status}`]]}>
+                      <Text style={styles.badgeText}>{item.status}</Text>
+                    </View>
+                    {item.status === 'QUEUED' || item.status === 'EXTRACTING' ? (
+                      <Text style={styles.queueMeta}>{secs}s...</Text>
+                    ) : item.status === 'READY' ? (
+                      <Text style={styles.queueMeta} numberOfLines={1}>
+                        {name || 'Read'}{item.durationMs ? ` • ${(item.durationMs / 1000).toFixed(1)}s` : ''}
+                      </Text>
+                    ) : (
+                      <Text style={styles.queueError} numberOfLines={2}>{item.errorMessage || 'Failed'}</Text>
+                    )}
+                    <Text style={styles.queueSchool} numberOfLines={1}>{item.extracted.schoolName}</Text>
+                  </View>
+                </View>
+              );
+            }}
+          />
+        </View>
+      </Modal>
+
+      <Modal visible={Boolean(zoomUri)} transparent animationType="fade" onRequestClose={() => setZoomUri('')}>
+        <TouchableOpacity activeOpacity={1} style={styles.zoomBg} onPress={() => setZoomUri('')}>
+          {zoomUri ? <Image source={{ uri: zoomUri }} style={styles.zoomImg} resizeMode="contain" /> : null}
+          <Text style={styles.zoomHint}>Tap anywhere to close</Text>
+        </TouchableOpacity>
+      </Modal>
     </KeyboardAvoidingView>
   );
 }
@@ -586,15 +661,52 @@ const styles = StyleSheet.create({
   autoDocBtn: {
     flex: 1,
     backgroundColor: '#0f766e',
-    borderRadius: 14,
-    paddingHorizontal: 12,
-    paddingVertical: 11,
+    borderRadius: 16,
+    paddingHorizontal: 16,
+    paddingVertical: 26,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 12,
   },
-  autoDocTitle: { color: '#ffffff', fontSize: 13, fontWeight: '800' },
-  autoDocSub: { color: '#ccfbf1', fontSize: 11, marginTop: 1 },
+  autoDocTitle: { color: '#ffffff', fontSize: 17, fontWeight: '800' },
+  autoDocSub: { color: '#ccfbf1', fontSize: 12, marginTop: 3 },
+  fallbackLabel: { fontSize: 12, fontWeight: '700', color: '#64748b', marginTop: 6 },
+  queueModal: { flex: 1, backgroundColor: '#f1f5f9' },
+  queueHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: 16,
+    backgroundColor: '#ffffff',
+    borderBottomWidth: 1,
+    borderColor: '#e2e8f0',
+  },
+  queueTitle: { fontSize: 16, fontWeight: '800', color: '#0f172a' },
+  queueList: { padding: 12, gap: 8 },
+  queueEmpty: { textAlign: 'center', color: '#64748b', marginTop: 30 },
+  queueRow: {
+    flexDirection: 'row',
+    gap: 12,
+    alignItems: 'center',
+    backgroundColor: '#ffffff',
+    borderRadius: 12,
+    padding: 8,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+  },
+  thumb: { width: 60, height: 80, borderRadius: 6, backgroundColor: '#e2e8f0' },
+  badge: { alignSelf: 'flex-start', paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999 },
+  badgeQUEUED: { backgroundColor: '#e2e8f0' },
+  badgeEXTRACTING: { backgroundColor: '#dbeafe' },
+  badgeREADY: { backgroundColor: '#dcfce7' },
+  badgeFAILED: { backgroundColor: '#fee2e2' },
+  badgeText: { fontSize: 10, fontWeight: '800', color: '#0f172a' },
+  queueMeta: { fontSize: 13, fontWeight: '700', color: '#1d4ed8', marginTop: 4 },
+  queueError: { fontSize: 12, color: '#b91c1c', marginTop: 4 },
+  queueSchool: { fontSize: 11, color: '#64748b', marginTop: 2 },
+  zoomBg: { flex: 1, backgroundColor: 'rgba(0,0,0,0.95)', justifyContent: 'center' },
+  zoomImg: { width: '100%', height: '90%' },
+  zoomHint: { color: '#cbd5e1', textAlign: 'center', fontSize: 12 },
   galleryBtn: {
     backgroundColor: '#ffffff',
     borderWidth: 1.5,
@@ -605,7 +717,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 2,
   },
-  galleryBtnText: { color: '#1d4ed8', fontSize: 11, fontWeight: '800' },
+  galleryBtnText: { color: '#1d4ed8', fontSize: 13, fontWeight: '800' },
   rowBetween: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -625,7 +737,7 @@ const styles = StyleSheet.create({
     color: '#0f172a',
   },
   cameraBox: {
-    height: 335,
+    height: 280,
     borderRadius: 16,
     overflow: 'hidden',
     backgroundColor: '#0f172a',

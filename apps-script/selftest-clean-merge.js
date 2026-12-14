@@ -28,6 +28,8 @@ class Sheet {
   }
   getMaxRows() { return 1000; }
   deleteRow(r) { log.push('write'); this.data.splice(r - 1, 1); }
+  deleteRows(r, n) { this.data.splice(r - 1, n); }
+  insertRowsBefore(r, n) { this.data.splice(r - 1, 0, ...Array.from({ length: n }, () => [])); }
   setTabColor(c) { this.tabColor = c; }
   getRange(r, c, nr = 1, nc = 1) {
     if (typeof r === 'string') return chainable({});
@@ -66,14 +68,16 @@ function makeSpreadsheet() {
     new Sheet('GR. 11', [HEAD]),
     new Sheet('BATASAN HS', [HEAD, row({ last: 'MANEJA', first: 'CURTH JAMES', lrn: 136222222222, adviser: 'SIRAJ ALI' })]),
   ];
-  return {
+  const ss = {
     sheets,
     getSheets: () => sheets.slice(),
     getSheetByName: (n) => sheets.find((s) => s.name === n) || null,
     insertSheet: (n) => { const s = new Sheet(n); sheets.push(s); return s; },
     deleteSheet: (s) => { log.push('write'); sheets.splice(sheets.indexOf(s), 1); },
     getSpreadsheetTimeZone: () => 'Asia/Manila',
+    setRecalculationInterval: (v) => (ss.recalc = v),
   };
+  return ss;
 }
 
 function load(ss, answer) {
@@ -159,5 +163,54 @@ assert.match(t.alerts[1][1], /4 row\(s\) moved|5 row\(s\) moved/);
 const snapshot = JSON.stringify(ss.sheets.map((s) => [s.name, s.data, s.bg]));
 load(ss, 'YES').run();
 assert.strictEqual(JSON.stringify(ss.sheets.map((s) => [s.name, s.data, s.bg])), snapshot, 'second run is a no-op');
+
+// 4) _HISTORY: every sync lands at the top (row 2 = newest); school tabs stay 14 columns
+function loadSync(book) {
+  const alerts = [];
+  const SpreadsheetApp = {
+    getActiveSpreadsheet: () => book,
+    getUi: () => ({ alert: (m) => alerts.push(m) }),
+    flush: () => {},
+    RecalculationInterval: { ON_CHANGE: 'ON_CHANGE', MINUTE: 'MINUTE', HOUR: 'HOUR' },
+  };
+  const LockService = { getScriptLock: () => ({ waitLock: () => {}, releaseLock: () => {} }) };
+  const ContentService = { createTextOutput: (t) => ({ setMimeType: () => JSON.parse(t) }), MimeType: {} };
+  const consoleStub = { warn: (m) => { throw new Error('history update failed: ' + m); } };
+  const fn = new Function('SpreadsheetApp', 'LockService', 'ContentService', 'console',
+    src + '\nreturn { handleSync_, refreshSyncHistory };');
+  return { api: fn(SpreadsheetApp, LockService, ContentService, consoleStub), alerts };
+}
+const book = makeSpreadsheet();
+const sync = loadSync(book).api;
+const jwt = { method: 'JWT', encoderId: 'ENCODER-02' };
+const r1 = sync.handleSync_({ records: [{ id: 'a1', lastName: 'Ajero', firstName: 'Paul', lrn: '136000000001', schoolName: 'BHS' }] }, jwt);
+assert.deepStrictEqual(r1.syncedIds, ['a1']);
+const r2 = sync.handleSync_({ records: [
+  { id: 'b1', lastName: 'Bago', firstName: 'Kid', lrn: '136000000002', schoolName: 'BSHS' },
+  { id: 'b2', lastName: 'Ajero', firstName: 'Paul', lrn: '136000000001', schoolName: 'BATASAN HIGH SCHOOL' },
+] }, jwt);
+assert.deepStrictEqual(r2.duplicateIds, ['b2']);
+const hist = book.getSheetByName('_HISTORY');
+assert.ok(hist, '_HISTORY created');
+assert.strictEqual(book.recalc, 'MINUTE', 'NOW() refreshes every minute');
+assert.deepStrictEqual(hist.data[0].slice(0, 7), ['TIME AGO', 'SYNCED AT', 'SCHOOL TAB', 'STUDENT NAME', 'LRN', 'ENCODER', 'STATUS']);
+assert.strictEqual(hist.getLastRow(), 4, 'three history rows');
+const histNames = hist.data.slice(1, 4).map((r) => r[3]);
+assert.ok(histNames.slice(0, 2).includes('BAGO, KID') && histNames[2] === 'AJERO, PAUL', 'newest batch on top');
+assert.ok(hist.data[1][1] instanceof Date, 'SYNCED AT is a real time for the formula');
+assert.ok(hist.data.slice(1, 4).some((r) => r[6] === 'DUPLICATE_LRN'));
+assert.strictEqual(hist.data[3][4], '136000000001');
+assert.ok(book.getSheetByName('BATASAN HIGH SCHOOL').data.every((r) => r.length <= 14), 'school tab stays A-N');
+
+// Rebuild from the audit log gives the same rows, newest first
+const beforeRebuild = JSON.stringify(hist.data.slice(1, 4).map((r) => r.slice(2)));
+sync.refreshSyncHistory();
+assert.strictEqual(hist.getLastRow(), 4, 'rebuild does not duplicate');
+const order = (rows) => rows.map((r) => r[1].getTime());
+assert.deepStrictEqual(order(hist.data.slice(1, 4)), [...order(hist.data.slice(1, 4))].sort((a, b) => b - a));
+assert.deepStrictEqual(
+  JSON.parse(beforeRebuild).map((r) => r.join('|')).sort(),
+  hist.data.slice(1, 4).map((r) => r.slice(2).join('|')).sort()
+);
 
 console.log('CLEAN_MERGE_SELFTEST_OK');

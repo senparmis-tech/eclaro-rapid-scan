@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -22,7 +22,14 @@ import {
   normalizeReservation,
   ReservationData,
   SexValue,
+  timeAgo,
 } from '../types/reservation';
+
+function syncLine(r: ApprovedRecord, now: number): string {
+  if (r.syncStatus === 'SYNCED') return r.syncedAt ? `Synced ${timeAgo(r.syncedAt, now)}` : 'Synced';
+  if (r.syncStatus === 'DUPLICATE') return r.syncedAt ? `Checked ${timeAgo(r.syncedAt, now)}` : '';
+  return `Saved ${timeAgo(r.createdAt, now)} · ${r.syncStatus === 'ERROR' ? 'Error' : 'Pending'}`;
+}
 
 interface QueueScreenProps {
   records: ApprovedRecord[];
@@ -50,6 +57,12 @@ export function QueueScreen({
   onClearSynced,
 }: QueueScreenProps) {
   const [filter, setFilter] = useState<'ALL' | 'PENDING' | 'SYNCED'>('ALL');
+  // Refresh "x mins ago" every 30s; this screen only exists while the Queue tab is open.
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(t);
+  }, []);
   const [exporting, setExporting] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
@@ -239,6 +252,7 @@ export function QueueScreen({
       {/* Tappable List */}
       <FlatList
         data={filtered}
+        extraData={now}
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.listContent}
         ListEmptyComponent={
@@ -268,6 +282,7 @@ export function QueueScreen({
             </View>
 
             <View style={styles.itemRight}>
+              <Text style={styles.agoText}>{syncLine(item, now)}</Text>
               <View style={[styles.statusBadge, getBadgeStyle(item.syncStatus)]}>
                 <Text style={styles.statusText}>{item.syncStatus}</Text>
               </View>
@@ -773,6 +788,7 @@ const styles = StyleSheet.create({
   errorText: { fontSize: 11, color: '#dc2626', marginTop: 2 },
   itemRight: { alignItems: 'flex-end', justifyContent: 'space-between' },
   statusBadge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 },
+  agoText: { fontSize: 10, color: '#64748b', fontWeight: '600', textAlign: 'right' },
   badgeSynced: { backgroundColor: '#dcfce7' },
   badgePending: { backgroundColor: '#fef3c7' },
   badgeDup: { backgroundColor: '#e0e7ff' },

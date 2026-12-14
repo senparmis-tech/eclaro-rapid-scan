@@ -47,6 +47,7 @@ function MainApp() {
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   // Not saved: every app start asks which school stack is being scanned.
   const [selectedSchool, setSelectedSchool] = useState('');
+  const [pickingSchool, setPickingSchool] = useState(false);
   const [scanQueue, setScanQueue] = useState<ScannedFormItem[]>([]);
   const [approvedQueue, setApprovedQueue] = useState<ApprovedRecord[]>([]);
   const [syncing, setSyncing] = useState(false);
@@ -302,9 +303,11 @@ function MainApp() {
 
       setApprovedQueue((prev) =>
         prev.map((rec) => {
-          if (syncedSet.has(rec.id)) return { ...rec, syncStatus: 'SYNCED', syncError: undefined };
+          if (syncedSet.has(rec.id)) {
+            return { ...rec, syncStatus: 'SYNCED', syncError: undefined, syncedAt: new Date().toISOString() };
+          }
           if (dupSet.has(rec.id))
-            return { ...rec, syncStatus: 'DUPLICATE', syncError: 'Already exists in sheet' };
+            return { ...rec, syncStatus: 'DUPLICATE', syncError: 'Already exists in sheet', syncedAt: new Date().toISOString() };
           return rec;
         })
       );
@@ -476,6 +479,7 @@ function MainApp() {
 
   const handleSelectSchool = (school: string) => {
     setSelectedSchool(school);
+    setPickingSchool(false);
     if (!settings.knownSchools.includes(school)) rememberRecents({ schoolName: school });
   };
 
@@ -524,6 +528,8 @@ function MainApp() {
         {activeTab === 'scan' && (
           <ScanScreen
             selectedSchool={selectedSchool}
+            pickingSchool={pickingSchool}
+            onSetPickingSchool={setPickingSchool}
             knownSchools={settings.knownSchools}
             scanQueue={scanQueue}
             onSelectSchool={handleSelectSchool}
@@ -554,6 +560,10 @@ function MainApp() {
             recentSections={settings.recentSections}
             existingLrns={existingLrns}
             onSaveRecord={addApprovedRecord}
+            onChangeSchool={() => {
+              setPickingSchool(true);
+              setActiveTab('scan');
+            }}
           />
         )}
         {activeTab === 'queue' && (

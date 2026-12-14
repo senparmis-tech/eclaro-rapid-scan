@@ -30,6 +30,8 @@ export interface ApprovedRecord extends ReservationData {
   createdAt: string;
   syncStatus: SyncStatus;
   syncError?: string;
+  /** ISO time the sheet accepted it. */
+  syncedAt?: string;
 }
 
 export type ScanItemStatus = 'QUEUED' | 'EXTRACTING' | 'READY' | 'FAILED';
@@ -133,6 +135,19 @@ export function normalizeSchoolName(raw: string): string {
   if (s.includes('CULIAT') || /\bCHS\b/.test(s)) return 'CULIAT HIGH SCHOOL';
   if (GRADE_ONLY.test(s)) return '';
   return s;
+}
+
+/** "just now", "1 min ago", "3 mins ago", "2 hrs ago", "1 day ago". */
+export function timeAgo(iso: string | undefined, now = Date.now()): string {
+  const t = iso ? Date.parse(iso) : NaN;
+  if (Number.isNaN(t)) return '';
+  const mins = Math.floor(Math.max(0, now - t) / 60000);
+  if (mins < 1) return 'just now';
+  if (mins < 60) return `${mins} min${mins === 1 ? '' : 's'} ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs} hr${hrs === 1 ? '' : 's'} ago`;
+  const days = Math.floor(hrs / 24);
+  return `${days} day${days === 1 ? '' : 's'} ago`;
 }
 
 export function isValidEmail(email: string): boolean {
