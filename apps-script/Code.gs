@@ -40,9 +40,9 @@ const COLUMN_WIDTHS = [
   70,  // F: SEX
   220, // G: FB NAME
   250, // H: EMAIL ADDRESS
-  220, // I: STUDENT'S CONTACT NUMBER
+  290, // I: STUDENT'S CONTACT NUMBER (wide enough for the 14pt bold header)
   240, // J: NAME OF GUARDIAN
-  240, // K: GUARDIAN'S CONTACT NUMBER
+  300, // K: GUARDIAN'S CONTACT NUMBER (wide enough for the 14pt bold header)
   250, // L: NAME OF SCHOOL
   170, // M: GRADE / SECTION
   220, // N: NAME OF ADVISER
@@ -85,6 +85,7 @@ function onOpen() {
     .addSeparator()
     .addItem('Format All School Tabs', 'formatAllSchoolTabs')
     .addItem('Remove Duplicates (All School Tabs)', 'removeDuplicatesAllTabs')
+    .addItem('Clean & Merge Existing Data', 'cleanAndMergeExistingData')
     .addItem('Protect Row 1 Headers (All Tabs)', 'protectAllHeaders')
     .addSeparator()
     .addItem('Backup Sheet Now (Google Drive)', 'backupEnrollmentSheet')
@@ -277,6 +278,244 @@ function removeDuplicatesAllTabs() {
       ? 'No duplicates found across any school tab!'
       : 'Removed ' + totalRemoved + ' duplicate row(s) across all school tabs.'
   );
+}
+
+const REVIEW_YELLOW = '#fef3c7';
+const ADVISER_TITLE_RE = /^(?:(?:MA['’]?AM|MAM|SIR|MRS|MR|MS)\s+|(?:MRS|MR|MS)\.\s*)/i;
+
+/**
+ * 1-click cleanup of rows saved before the app's data-quality rules.
+ * Safe by design: asks first, saves a Drive backup first, never changes names or LRNs,
+ * copies rows to the real school tab BEFORE removing them from an alias tab,
+ * leaves duplicates and grade-only tabs (e.g. "GR. 10") in place for review,
+ * and keeps every cleared email as a cell note.
+ */
+function cleanAndMergeExistingData() {
+  const ui = SpreadsheetApp.getUi();
+  const answer = ui.alert(
+    'Clean & Merge Existing Data',
+    'This will:\n' +
+      '• Save a backup copy of this whole spreadsheet to Google Drive first\n' +
+      '• Move rows from short/typo school tabs (e.g. "BSHS 10") into the real school tab\n' +
+      '• Clear non-email text in EMAIL ADDRESS (the old text is kept as a cell note)\n' +
+      '• Tidy GRADE / SECTION dashes and remove MAAM/SIR/MS./MR./MRS. from advisers\n' +
+      '• Highlight suspicious LRNs and phone numbers in yellow (never changed)\n\n' +
+      'Continue?',
+    ui.ButtonSet.YES_NO
+  );
+  if (answer !== ui.Button.YES) return;
+
+  backupEnrollmentSheet(); // throws on failure, so nothing below runs without a backup
+
+  // Same lock as phone sync, so no phone appends rows while tabs are being merged.
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  const report = { moved: 0, dupLeft: [], deletedTabs: [], reviewTabs: [], emails: 0, sections: 0, advisers: 0, schools: 0, flagged: 0 };
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    ss.getSheets().forEach(function (sheet) {
+      const name = sheet.getName();
+      if (isInternalTab_(name)) return;
+      const target = normalizeSchoolName_(name);
+      if (target === name) return;
+      if (target === 'UNASSIGNED SCHOOL') {
+        // Grade-only tab like "GR. 10": we can't know the school, so leave it for a person.
+        if (countDataRows_(sheet) === 0) {
+          ss.deleteSheet(sheet);
+          report.deletedTabs.push(name);
+        } else {
+          sheet.setTabColor('#f59e0b');
+          report.reviewTabs.push(name);
+        }
+        return;
+      }
+      mergeAliasTab_(ss, sheet, target, report);
+    });
+
+    ss.getSheets().forEach(function (sheet) {
+      if (!isInternalTab_(sheet.getName())) cleanTabInPlace_(sheet, report);
+    });
+  } finally {
+    lock.releaseLock();
+  }
+
+  formatAllSchoolTabs(); // also keeps D, I and K as Plain Text
+  refreshDashboard();
+
+  const lines = [
+    'Backup saved to Google Drive -> "' + BACKUP_FOLDER_NAME + '".',
+    report.moved + ' row(s) moved into their real school tab.',
+    report.deletedTabs.length ? 'Removed empty tab(s): ' + report.deletedTabs.join(', ') : '',
+    report.dupLeft.length ? 'Duplicates left for review (already in the real tab): ' + report.dupLeft.join(', ') : '',
+    report.reviewTabs.length ? 'Orange tab(s) need a person to pick the school: ' + report.reviewTabs.join(', ') : '',
+    report.emails + ' non-email value(s) cleared (old text kept as a cell note).',
+    report.sections + ' section(s) and ' + report.advisers + ' adviser name(s) tidied; ' + report.schools + ' school name(s) fixed.',
+    report.flagged + ' LRN/phone cell(s) highlighted yellow: please check them against the paper forms.',
+  ];
+  ui.alert('Clean & Merge Done', lines.filter(Boolean).join('\n'), ui.ButtonSet.OK);
+}
+
+function countDataRows_(sheet) {
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) return 0;
+  return sheet
+    .getRange(2, 1, lastRow - 1, HEADERS.length)
+    .getValues()
+    .filter(function (r) {
+      return !isBlankRow_(r);
+    }).length;
+}
+
+function isBlankRow_(row) {
+  return row.every(function (v) {
+    return String(v).trim() === '';
+  });
+}
+
+// Numbers stored as numbers become their exact digits; nothing is padded or guessed.
+function cellText_(v) {
+  return typeof v === 'number' ? String(Math.round(v)) : String(v == null ? '' : v);
+}
+
+function mergeAliasTab_(ss, source, target, report) {
+  const lastRow = source.getLastRow();
+  const name = source.getName();
+  if (lastRow >= 2) {
+    const rows = source.getRange(2, 1, lastRow - 1, HEADERS.length).getValues();
+    const dest = getOrCreateSchoolSheet_(ss, target).sheet;
+    const existing = getExistingKeys_(dest);
+    const toAppend = [];
+    const movedRowNumbers = [];
+    let dups = 0;
+
+    rows.forEach(function (r, i) {
+      if (isBlankRow_(r)) return;
+      const lrn = cleanDigits_(cellText_(r[3]));
+      const last = cleanUpper_(r[0]);
+      const first = cleanUpper_(r[1]);
+      const nameKey = last && first ? last + '|' + first : '';
+      // Same duplicate rule as phone sync
+      if ((lrn.length === 12 && existing.lrns[lrn]) || (lrn.length !== 12 && nameKey && existing.names[nameKey])) {
+        dups++;
+        return;
+      }
+      if (lrn.length === 12) existing.lrns[lrn] = true;
+      if (nameKey) existing.names[nameKey] = true;
+      const out = r.slice(0, HEADERS.length);
+      out[3] = cellText_(r[3]);
+      out[8] = cellText_(r[8]);
+      out[10] = cellText_(r[10]);
+      out[11] = target;
+      toAppend.push(out);
+      movedRowNumbers.push(i + 2);
+    });
+
+    if (toAppend.length) {
+      const startRow = Math.max(dest.getLastRow() + 1, 2);
+      dest.getRange(startRow, 4, toAppend.length, 1).setNumberFormat('@');
+      dest.getRange(startRow, 9, toAppend.length, 1).setNumberFormat('@');
+      dest.getRange(startRow, 11, toAppend.length, 1).setNumberFormat('@');
+      dest.getRange(startRow, 1, toAppend.length, HEADERS.length).setValues(toAppend);
+      SpreadsheetApp.flush(); // rows are safely in the real tab before any are removed here
+      for (let d = movedRowNumbers.length - 1; d >= 0; d--) source.deleteRow(movedRowNumbers[d]);
+      report.moved += toAppend.length;
+    }
+    if (dups) report.dupLeft.push(name + ' (' + dups + ')');
+  }
+  if (countDataRows_(source) === 0) {
+    ss.deleteSheet(source);
+    report.deletedTabs.push(name);
+  }
+}
+
+function cleanTabInPlace_(sheet, report) {
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) return;
+  const n = lastRow - 1;
+  const rows = sheet.getRange(2, 1, n, HEADERS.length).getValues();
+  const col = function (c) {
+    return rows.map(function (r) {
+      return [r[c]];
+    });
+  };
+  const emails = col(7);
+  const schools = col(11);
+  const sections = col(12);
+  const advisers = col(13);
+  const changed = { h: false, l: false, m: false, n: false };
+  const emailRange = sheet.getRange(2, 8, n, 1);
+
+  for (let i = 0; i < n; i++) {
+    const rawEmail = String(emails[i][0] || '').trim();
+    if (rawEmail) {
+      const compact = rawEmail.replace(/\s+/g, '');
+      const valid = /^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/.test(compact);
+      const next = valid ? compact : '';
+      if (next !== rawEmail) {
+        if (!valid) {
+          sheet.getRange(i + 2, 8).setNote('Cleared by Clean & Merge (not an email): "' + rawEmail + '"');
+          report.emails++;
+        }
+        emails[i][0] = next;
+        changed.h = true;
+      }
+    }
+
+    const rawSchool = String(schools[i][0] || '').trim();
+    const school = rawSchool ? normalizeSchoolName_(rawSchool) : '';
+    if (school && school !== rawSchool && school !== 'UNASSIGNED SCHOOL') {
+      schools[i][0] = school;
+      changed.l = true;
+      report.schools++;
+    }
+
+    const rawSection = String(sections[i][0] || '');
+    const section = rawSection.trim().replace(/\s*-\s*/g, ' - ').replace(/\s+/g, ' ');
+    if (section !== rawSection.trim()) {
+      sections[i][0] = section;
+      changed.m = true;
+      report.sections++;
+    }
+
+    const rawAdviser = String(advisers[i][0] || '').trim();
+    const adviser = rawAdviser.replace(ADVISER_TITLE_RE, '').trim();
+    if (adviser !== rawAdviser) {
+      advisers[i][0] = adviser;
+      changed.n = true;
+      report.advisers++;
+    }
+  }
+
+  // Only columns that actually changed are written back.
+  if (changed.h) emailRange.setValues(emails);
+  if (changed.l) sheet.getRange(2, 12, n, 1).setValues(schools);
+  if (changed.m) sheet.getRange(2, 13, n, 1).setValues(sections);
+  if (changed.n) sheet.getRange(2, 14, n, 1).setValues(advisers);
+
+  // Highlight (never edit) LRNs and phones that need a human check against the paper.
+  [
+    { c: 4, ok: function (d) { return /^[1-4]\d{11}$/.test(d); } },
+    { c: 9, ok: function (d) { return /^09\d{9}$/.test(d); } },
+    { c: 11, ok: function (d) { return /^09\d{9}$/.test(d); } },
+  ].forEach(function (rule) {
+    const range = sheet.getRange(2, rule.c, n, 1);
+    const bgs = range.getBackgrounds();
+    let touched = false;
+    for (let i = 0; i < n; i++) {
+      const digits = cleanDigits_(cellText_(rows[i][rule.c - 1]));
+      const bad = digits !== '' && !rule.ok(digits);
+      const current = String(bgs[i][0] || '').toLowerCase();
+      if (bad && current !== REVIEW_YELLOW) {
+        bgs[i][0] = REVIEW_YELLOW;
+        touched = true;
+      } else if (!bad && current === REVIEW_YELLOW) {
+        bgs[i][0] = null; // fixed since last run: remove only our own yellow
+        touched = true;
+      }
+      if (bad) report.flagged++;
+    }
+    if (touched) range.setBackgrounds(bgs);
+  });
 }
 
 /**
