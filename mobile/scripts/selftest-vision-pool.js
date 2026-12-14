@@ -4,11 +4,38 @@ const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 const Module = require('module');
-const src = fs.readFileSync(path.join(__dirname, '../src/services/visionPool.ts'), 'utf8');
-const js = ts.transpileModule(src, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;
-const m = new Module('visionPool');
-m._compile(js, 'visionPool.js');
-const P = m.exports;
+function loadTs(rel) {
+  const src = fs.readFileSync(path.join(__dirname, '..', rel), 'utf8');
+  const js = ts.transpileModule(src, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;
+  const m = new Module(rel);
+  // expo-application is native-only; stub it so reservation.ts loads in Node
+  m.require = (id) => (id === 'expo-application' ? { applicationId: 'com.eclaroacademy.rapidscan.test' } : require(id));
+  m._compile(js, rel);
+  return m.exports;
+}
+const P = loadTs('src/services/visionPool.ts');
+const R = loadTs('src/types/reservation.ts');
+
+// ---- data-quality cleanup (reservation.ts) ----
+assert.strictEqual(R.normalizeSchoolName('BSHS 10'), 'BAGONG SILANGAN HIGH SCHOOL');
+assert.strictEqual(R.normalizeSchoolName('bagong silangan nhs'), 'BAGONG SILANGAN HIGH SCHOOL');
+assert.strictEqual(R.normalizeSchoolName('Batasan Hills'), 'BATASAN HIGH SCHOOL');
+assert.strictEqual(R.normalizeSchoolName('BHS'), 'BATASAN HIGH SCHOOL');
+assert.strictEqual(R.normalizeSchoolName('culiat hs'), 'CULIAT HIGH SCHOOL');
+for (const junk of ['GR. 10', 'GRADE 10', 'G10', '10']) assert.strictEqual(R.normalizeSchoolName(junk), '', junk);
+assert.strictEqual(R.normalizeSchoolName('SAN BARTOLOME HS'), 'SAN BARTOLOME HS', 'unknown schools kept');
+const blank = { consentChecked: true, lastName: '', firstName: '', middleName: '', lrn: '', age: '', sex: '', fbName: '', email: '', studentContact: '', guardianName: '', guardianContact: '', schoolName: '', gradeSection: '', adviserName: '' };
+const n = R.normalizeReservation({ ...blank, email: 'road 6, up na compound', schoolName: 'GR. 10', gradeSection: '10-luna', adviserName: 'MAAM FAUSTO' });
+assert.strictEqual(n.email, ''); assert.strictEqual(n.schoolName, ''); assert.strictEqual(n.gradeSection, '10 - LUNA'); assert.strictEqual(n.adviserName, 'FAUSTO');
+assert.strictEqual(R.normalizeReservation({ ...blank, email: "i'm" }).email, '');
+assert.strictEqual(R.normalizeReservation({ ...blank, email: 'Juan.Cruz @Gmail.com' }).email, 'juan.cruz@gmail.com');
+assert.strictEqual(R.normalizeReservation({ ...blank, gradeSection: '10- DE JESUS' }).gradeSection, '10 - DE JESUS');
+for (const [raw, want] of [["MA'AM REYES", 'REYES'], ['SIR CRUZ', 'CRUZ'], ['MS. DIAZ', 'DIAZ'], ['MRS.LOPEZ', 'LOPEZ'], ['MR. TAN', 'TAN'], ['SIRAJ ALI', 'SIRAJ ALI'], ['MSANTOS', 'MSANTOS']])
+  assert.strictEqual(R.normalizeReservation({ ...blank, adviserName: raw }).adviserName, want, raw);
+const w = R.fieldWarnings({ lrn: '908889123456', email: 'road 6', studentContact: '0917123456', guardianContact: '19171234567' });
+assert.match(w.lrn, /start with 1-4/); assert.ok(w.email); assert.strictEqual(w.studentContact, 'Check phone (10/11 digits)'); assert.match(w.guardianContact, /11\/11 digits, should start with 09/);
+assert.match(R.fieldWarnings({ lrn: '13612345', email: '', studentContact: '', guardianContact: '' }).lrn, /8\/12/);
+assert.deepStrictEqual(R.fieldWarnings({ lrn: '136123456789', email: 'a@b.co', studentContact: '09171234567', guardianContact: '' }), {}, 'clean form has no warnings');
 const good = JSON.stringify({ lastName: 'DELA CRUZ', firstName: 'JUAN', age: 16, consentChecked: 'false', flaggedFields: [], flagReasons: [] });
 let calls = [];
 let geminiMode = '429';

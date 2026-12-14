@@ -34,6 +34,7 @@ import {
   DEFAULT_SETTINGS,
   IS_TEST_BUILD,
   normalizeReservation,
+  normalizeSchoolName,
   ReservationData,
   ScannedFormItem,
 } from './src/types/reservation';
@@ -160,7 +161,9 @@ function MainApp() {
         providerUsed = 'Apps Script';
       }
       const durationMs = Date.now() - started;
-      const aiSchool = (ex.schoolName || '').trim().toUpperCase();
+      const rawSchool = (ex.schoolName || '').trim().toUpperCase();
+      // "BSHS 10" -> BAGONG SILANGAN HIGH SCHOOL; "GR. 10" -> "" so the default school is used and it gets flagged
+      const aiSchool = normalizeSchoolName(rawSchool);
       const aiSection = (ex.gradeSection || '').trim().toUpperCase();
       const aiAdviser = (ex.adviserName || '').trim().toUpperCase();
 
@@ -198,6 +201,19 @@ function MainApp() {
         adviserName: resolvedAdviser,
       });
 
+      // Fields the cleanup emptied: tell the encoder what was on the paper.
+      const extraFlags: string[] = [];
+      const extraReasons: string[] = [];
+      if (rawSchool && !aiSchool) {
+        extraFlags.push('schoolName');
+        extraReasons.push(`School line read as "${rawSchool}" (a grade?), pick the school`);
+      }
+      const rawEmail = String(ex.email || '').trim();
+      if (rawEmail && !merged.email) {
+        extraFlags.push('email');
+        extraReasons.push(`Email line had "${rawEmail}", not an email, so it was left blank`);
+      }
+
       setScanQueue((prev) =>
         prev.map((i) =>
           i.id === itemId
@@ -210,8 +226,8 @@ function MainApp() {
                   gradeSection: aiSection,
                   adviserName: aiAdviser,
                 },
-                flaggedFields: Array.isArray(ex.flaggedFields) ? ex.flaggedFields : [],
-                flagReasons: Array.isArray(ex.flagReasons) ? ex.flagReasons : [],
+                flaggedFields: [...(Array.isArray(ex.flaggedFields) ? ex.flaggedFields : []), ...extraFlags],
+                flagReasons: [...(Array.isArray(ex.flagReasons) ? ex.flagReasons : []), ...extraReasons],
                 providerUsed,
                 durationMs,
               }

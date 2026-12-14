@@ -690,6 +690,10 @@ function callGeminiVision_(apiKey, model, imageBase64, mimeType) {
     '- Return UPPERCASE for all text fields EXCEPT email (return email in lowercase).',
     '- Fix obvious OCR typos in common email domains (e.g., gma1l.com / qmail.com / gmall.com -> gmail.com, yah00.com -> yahoo.com).',
     '- Split Full Name into lastName, firstName, middleName (keep M.I. without period if only initial is written).',
+  '- The Full Name is often written FIRST name first (e.g. "LYNDON SANCHEZ"). Decide which word is the family surname by cross-checking FB Name, Email and Guardian Name (the guardian usually shares the surname). Never swap first and last name: "LYNDON SANCHEZ" -> lastName "SANCHEZ", firstName "LYNDON".',
+  '- Filipino students often have TWO first names (e.g. "CURTH JAMES MANEJA", "PAUL KENJI L. AJERO", "JOSEPH NOEL PADUA LAVENTE"). Keep both first names in firstName, only the mother\'s maiden name or its initial in middleName, and the family surname in lastName: "JOSEPH NOEL PADUA LAVENTE" -> firstName "JOSEPH NOEL", middleName "PADUA", lastName "LAVENTE".',
+  '- email: return "" if the email line holds an address, a name, or any other text that is not an email address (it must contain @ and a domain).',
+  '- schoolName: the school name only (e.g. "BAGONG SILANGAN HIGH SCHOOL"); never a grade or section such as "GR. 10".',
     '- lrn: digits only (Philippine DepEd LRN is exactly 12 digits, commonly starting with 136 or 482 in QC). Watch closely for 1 vs 7, 0 vs 6, 5 vs S.',
     '- age: digits only as string (e.g. "16").',
     '- sex: "M" or "F" (or "" if blank).',
@@ -1198,8 +1202,14 @@ function getExistingAuditClientIds_(auditSheet) {
   return map;
 }
 
+// Keep in sync with normalizeSchoolName in mobile/src/types/reservation.ts.
 function normalizeSchoolName_(name) {
   const cleaned = sanitizeSheetName_(name);
+  if (cleaned.indexOf('BAGONG SILANGAN') !== -1 || /\bBSHS\b/.test(cleaned)) return 'BAGONG SILANGAN HIGH SCHOOL';
+  if (cleaned.indexOf('BATASAN') !== -1 || /\b(?:BHNHS|BHNS|BHS)\b/.test(cleaned)) return 'BATASAN HIGH SCHOOL';
+  if (cleaned.indexOf('CULIAT') !== -1 || /\bCHS\b/.test(cleaned)) return 'CULIAT HIGH SCHOOL';
+  // Grade-only text ("GR. 10", "G10", "10") must never become a new school tab.
+  if (/^(?:GR(?:ADE)?\.?\s*|G\s*)?\d{1,2}(?!\d)/.test(cleaned)) return 'UNASSIGNED SCHOOL';
   return SCHOOL_ALIASES[cleaned] || cleaned;
 }
 

@@ -21,6 +21,8 @@ import {
   ReservationData,
   ScannedFormItem,
   SexValue,
+  fieldWarnings,
+  normalizeSchoolName,
 } from '../types/reservation';
 
 interface VerifyScreenProps {
@@ -121,11 +123,17 @@ export function VerifyScreen({
     );
   }
 
-  const isFlagged = (fieldKey: string) => current.flaggedFields.includes(fieldKey);
+  const warnings = fieldWarnings(form);
+  const isFlagged = (fieldKey: string) =>
+    current.flaggedFields.includes(fieldKey) || fieldKey in warnings;
   const cleanLrnDigits = form.lrn.replace(/\D/g, '');
   const isDuplicateLrn = cleanLrnDigits.length === 12 && existingLrns.has(cleanLrnDigits);
+  const typedSchool = form.schoolName.trim().toUpperCase();
+  const isNewSchool = Boolean(typedSchool) && !knownSchools.includes(normalizeSchoolName(typedSchool));
   const isQuickApproveReady =
     current.flaggedFields.length === 0 &&
+    Object.keys(warnings).length === 0 &&
+    !isNewSchool &&
     !isDuplicateLrn &&
     form.consentChecked &&
     Boolean(form.lastName.trim() && form.firstName.trim() && form.schoolName.trim()) &&
@@ -305,6 +313,7 @@ export function VerifyScreen({
               value={form.lrn}
               onChangeText={(v) => updateField('lrn', v.replace(/\D/g, '').slice(0, 12))}
             />
+            {warnings.lrn ? <Text style={styles.fieldWarn}>⚠ {warnings.lrn}</Text> : null}
           </View>
 
           <View>
@@ -420,6 +429,7 @@ export function VerifyScreen({
               value={form.email}
               onChangeText={(v) => handleWrappedTextChange('email', v, studentPhoneRef, 'email')}
             />
+            {warnings.email ? <Text style={styles.fieldWarn}>⚠ {warnings.email}</Text> : null}
           </View>
 
           <View>
@@ -439,6 +449,7 @@ export function VerifyScreen({
               value={form.studentContact}
               onChangeText={(v) => updateField('studentContact', v.replace(/\D/g, ''))}
             />
+            {warnings.studentContact ? <Text style={styles.fieldWarn}>⚠ {warnings.studentContact}</Text> : null}
           </View>
         </View>
 
@@ -486,6 +497,7 @@ export function VerifyScreen({
               value={form.guardianContact}
               onChangeText={(v) => updateField('guardianContact', v.replace(/\D/g, ''))}
             />
+            {warnings.guardianContact ? <Text style={styles.fieldWarn}>⚠ {warnings.guardianContact}</Text> : null}
           </View>
         </View>
 
@@ -525,7 +537,7 @@ export function VerifyScreen({
             </ScrollView>
             <TextInput
               ref={schoolRef}
-              style={styles.input}
+              style={[styles.input, (isFlagged('schoolName') || isNewSchool) && styles.flaggedInput]}
               autoCapitalize="characters"
               multiline
               scrollEnabled={false}
@@ -535,6 +547,11 @@ export function VerifyScreen({
               value={form.schoolName}
               onChangeText={(v) => handleWrappedTextChange('schoolName', v, sectionRef)}
             />
+            {isNewSchool ? (
+              <Text style={styles.newSchoolBanner}>
+                ⚠ New school tab will be created — tap a known school pill if this is a typo.
+              </Text>
+            ) : null}
             {current.aiDetected?.schoolName &&
               current.aiDetected.schoolName !== form.schoolName.trim().toUpperCase() && (
                 <TouchableOpacity
@@ -798,6 +815,18 @@ const styles = StyleSheet.create({
     lineHeight: 21,
     color: '#0f172a',
     textAlignVertical: 'center',
+  },
+  fieldWarn: { fontSize: 12, fontWeight: '700', color: '#b45309', marginTop: 4 },
+  newSchoolBanner: {
+    marginTop: 6,
+    backgroundColor: '#fef3c7',
+    borderWidth: 1,
+    borderColor: '#f59e0b',
+    borderRadius: 8,
+    padding: 8,
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#92400e',
   },
   flaggedInput: {
     borderWidth: 2,

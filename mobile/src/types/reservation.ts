@@ -141,6 +141,43 @@ export function createEmptyReservation(lock?: BatchLockState): ReservationData {
   };
 }
 
+const GRADE_ONLY = /^(?:GR(?:ADE)?\.?\s*|G\s*)?\d{1,2}(?!\d)/; // "GR. 10", "GRADE 10", "G10", "10"
+
+/** Maps partial/short school names to the canonical tab name; grade-only text becomes "". Keep in sync with Code.gs. */
+export function normalizeSchoolName(raw: string): string {
+  const s = (raw || '').trim().toUpperCase().replace(/\s+/g, ' ');
+  if (s.includes('BAGONG SILANGAN') || /\bBSHS\b/.test(s)) return 'BAGONG SILANGAN HIGH SCHOOL';
+  if (s.includes('BATASAN') || /\b(?:BHNHS|BHNS|BHS)\b/.test(s)) return 'BATASAN HIGH SCHOOL';
+  if (s.includes('CULIAT') || /\bCHS\b/.test(s)) return 'CULIAT HIGH SCHOOL';
+  if (GRADE_ONLY.test(s)) return '';
+  return s;
+}
+
+export function isValidEmail(email: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+}
+
+const HONORIFIC = /^(?:(?:MA['’]?AM|MAM|SIR|MRS|MR|MS)\s+|(?:MRS|MR|MS)\.\s*)/;
+
+/** Problems the encoder should double-check on Verify, on top of the AI's own flags. */
+export function fieldWarnings(
+  data: Pick<ReservationData, 'lrn' | 'email' | 'studentContact' | 'guardianContact'>
+): Partial<Record<'lrn' | 'email' | 'studentContact' | 'guardianContact', string>> {
+  const out: Partial<Record<'lrn' | 'email' | 'studentContact' | 'guardianContact', string>> = {};
+  for (const key of ['studentContact', 'guardianContact'] as const) {
+    const d = (data[key] || '').replace(/\D/g, '');
+    if (d && !(d.length === 11 && d.startsWith('09'))) {
+      out[key] = `Check phone (${d.length}/11 digits${d.length === 11 ? ', should start with 09' : ''})`;
+    }
+  }
+  const lrn = (data.lrn || '').replace(/\D/g, '');
+  if (lrn && lrn.length !== 12) out.lrn = `Check LRN (${lrn.length}/12 digits)`;
+  else if (/^[05-9]/.test(lrn)) out.lrn = 'Check LRN: real LRNs start with 1-4 (is a 9 really a 4, or a 6 a 0?)';
+  const email = (data.email || '').trim();
+  if (email && !isValidEmail(email)) out.email = 'Not a valid email. Clear it if the student wrote something else.';
+  return out;
+}
+
 export function normalizeReservation(data: ReservationData): ReservationData {
   const cleanDigits = (v: string) => (v || '').replace(/\D/g, '');
   const normalizePhone = (v: string) => {
@@ -161,12 +198,16 @@ export function normalizeReservation(data: ReservationData): ReservationData {
     age: cleanDigits(data.age).slice(0, 2),
     sex,
     fbName: (data.fbName || '').trim().toUpperCase(),
-    email: (data.email || '').trim().toLowerCase(),
+    email: ((e) => (isValidEmail(e) ? e : ''))((data.email || '').replace(/\s+/g, '').toLowerCase()),
     studentContact: normalizePhone(data.studentContact),
     guardianName: (data.guardianName || '').trim().toUpperCase(),
     guardianContact: normalizePhone(data.guardianContact),
-    schoolName: (data.schoolName || '').trim().toUpperCase(),
-    gradeSection: (data.gradeSection || '').trim().toUpperCase(),
-    adviserName: (data.adviserName || '').trim().toUpperCase(),
+    schoolName: normalizeSchoolName(data.schoolName),
+    gradeSection: (data.gradeSection || '')
+      .trim()
+      .toUpperCase()
+      .replace(/\s*-\s*/g, ' - ')
+      .replace(/\s+/g, ' '),
+    adviserName: (data.adviserName || '').trim().toUpperCase().replace(HONORIFIC, '').trim(),
   };
 }
