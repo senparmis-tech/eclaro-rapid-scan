@@ -56,7 +56,9 @@ const AUDIT_SHEET_NAME = '_SYNC_AUDIT_LOG';
 const ENCODERS_SHEET_NAME = '_ENCODERS';
 const DASHBOARD_SHEET_NAME = '_DASHBOARD';
 const HISTORY_SHEET_NAME = '_HISTORY';
-const HISTORY_HEADERS = ['TIME AGO', 'SYNCED AT', 'SCHOOL TAB', 'STUDENT NAME', 'LRN', 'ENCODER', 'STATUS'];
+const HISTORY_HEADERS = ['TIME AGO', 'SYNCED AT', 'SCHOOL TAB', 'STUDENT NAME', 'LRN', 'ENCODER', 'SYNC RESULT', 'SHEET STATUS'];
+const HISTORY_LIMIT = 100; // keeps the NOW() formulas light
+const DELETED_RED = '#fee2e2';
 // Live "Just now / 3 mins ago / 2 hrs ago" from SYNCED AT in the same row (column B).
 const TIME_AGO_FORMULA =
   '=IF(RC[1]="","",IF((NOW()-RC[1])*1440<1,"Just now",IF((NOW()-RC[1])*1440<60,INT((NOW()-RC[1])*1440)&" mins ago",' +
@@ -215,71 +217,114 @@ function refreshDashboard() {
   SpreadsheetApp.flush();
 }
 
-/** Menu: rebuilds _HISTORY from _SYNC_AUDIT_LOG, newest first. */
+/** Menu: rebuilds _HISTORY (latest 100 syncs) and re-checks which students are still in their tab. */
 function refreshSyncHistory() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const lock = LockService.getScriptLock();
   lock.waitLock(30000);
-  let count = 0;
+  let result;
   try {
-    const sheet = getOrCreateHistorySheet_(ss);
-    if (sheet.getLastRow() >= 2) sheet.deleteRows(2, sheet.getLastRow() - 1);
-    const audit = ss.getSheetByName(AUDIT_SHEET_NAME);
-    if (audit && audit.getLastRow() >= 2) {
-      const rows = audit.getRange(2, 1, audit.getLastRow() - 1, 7).getValues();
-      count = writeHistoryRows_(sheet, rows);
-    }
+    result = rebuildHistory_(ss);
   } finally {
     lock.releaseLock();
   }
-  SpreadsheetApp.getUi().alert('_HISTORY rebuilt with ' + count + ' sync entr' + (count === 1 ? 'y' : 'ies') + ' (newest at the top).');
+  SpreadsheetApp.getUi().alert(
+    '_HISTORY shows the latest ' + result.rows + ' sync entr' + (result.rows === 1 ? 'y' : 'ies') + ' (newest at the top).\n' +
+      (result.deleted
+        ? result.deleted + ' synced student(s) are no longer in their school tab: see the red DELETED FROM SHEET rows.'
+        : 'Every synced student in the list is still in its school tab.')
+  );
 }
 
-function prependHistory_(ss, auditRows) {
-  writeHistoryRows_(getOrCreateHistorySheet_(ss), auditRows);
-}
+/**
+ * Rewrites _HISTORY from the last HISTORY_LIMIT rows of _SYNC_AUDIT_LOG, newest at row 2.
+ * SHEET STATUS is checked against the school tabs right now (12-digit LRN, else LAST|FIRST).
+ */
+function rebuildHistory_(ss) {
+  const sheet = getOrCreateHistorySheet_(ss);
+  const audit = ss.getSheetByName(AUDIT_SHEET_NAME);
+  let auditRows = [];
+  if (audit && audit.getLastRow() >= 2) {
+    const first = Math.max(2, audit.getLastRow() - HISTORY_LIMIT + 1);
+    auditRows = audit.getRange(first, 1, audit.getLastRow() - first + 1, 7).getValues();
+  }
 
-// Audit rows: [iso time, encoder, clientId, tab, lrn, full name, status]. Inserted at row 2, newest first.
-function writeHistoryRows_(sheet, auditRows) {
+  const keysByTab = {};
+  const keysFor = function (tab) {
+    if (!(tab in keysByTab)) {
+      const tabSheet = ss.getSheetByName(tab);
+      keysByTab[tab] = tabSheet ? getExistingKeys_(tabSheet) : null;
+    }
+    return keysByTab[tab];
+  };
+
+  let deleted = 0;
   const rows = auditRows
     .filter(function (r) {
       return String(r[0]).trim() !== '';
     })
     .map(function (r) {
       const when = r[0] instanceof Date ? r[0] : new Date(String(r[0]));
-      return [isNaN(when.getTime()) ? String(r[0]) : when, cleanUpper_(r[3]), cleanUpper_(r[5]), cellText_(r[4]), cleanUpper_(r[1]), cleanUpper_(r[6])];
+      const tab = cleanUpper_(r[3]);
+      const fullName = cleanUpper_(r[5]);
+      const lrn = cleanDigits_(cellText_(r[4]));
+      const result = cleanUpper_(r[6]);
+      let status = '';
+      if (result === 'SYNCED') {
+        const keys = keysFor(tab);
+        const comma = fullName.indexOf(', ');
+        const nameKey = comma > 0 ? fullName.slice(0, comma) + '|' + fullName.slice(comma + 2) : '';
+        const present = keys && (lrn.length === 12 ? keys.lrns[lrn] : Boolean(nameKey && keys.names[nameKey]));
+        status = present ? 'IN SHEET' : 'DELETED FROM SHEET';
+        if (!present) deleted++;
+      }
+      return [isNaN(when.getTime()) ? String(r[0]) : when, tab, fullName, cellText_(r[4]), cleanUpper_(r[1]), result, status];
     })
     .sort(function (a, b) {
       return (b[0] instanceof Date ? b[0].getTime() : 0) - (a[0] instanceof Date ? a[0].getTime() : 0);
     });
-  if (rows.length === 0) return 0;
+
+  const width = HISTORY_HEADERS.length;
+  const oldLast = sheet.getLastRow();
+  if (oldLast >= 2) {
+    const old = sheet.getRange(2, 1, oldLast - 1, width);
+    old.clearContent();
+    old.setBackground(null);
+  }
   const n = rows.length;
-  sheet.insertRowsBefore(2, n);
-  sheet.getRange(2, 5, n, 1).setNumberFormat('@');
-  sheet.getRange(2, 2, n, 1).setNumberFormat('yyyy-mm-dd hh:mm am/pm');
-  sheet.getRange(2, 2, n, 6).setValues(rows);
-  sheet.getRange(2, 1, n, 1).setFormulaR1C1(TIME_AGO_FORMULA);
-  sheet.getRange(2, 1, n, HISTORY_HEADERS.length).setFontWeight('normal').setBackground(null);
-  return n;
+  if (n > 0) {
+    sheet.getRange(2, 5, n, 1).setNumberFormat('@');
+    sheet.getRange(2, 2, n, 1).setNumberFormat('yyyy-mm-dd hh:mm am/pm');
+    sheet.getRange(2, 2, n, width - 1).setValues(rows);
+    sheet.getRange(2, 1, n, 1).setFormulaR1C1(TIME_AGO_FORMULA);
+    sheet.getRange(2, width, n, 1).setBackgrounds(
+      rows.map(function (r) {
+        return [r[width - 2] === 'DELETED FROM SHEET' ? DELETED_RED : null];
+      })
+    );
+  }
+  return { rows: n, deleted: deleted };
 }
 
 function getOrCreateHistorySheet_(ss) {
   let sheet = ss.getSheetByName(HISTORY_SHEET_NAME);
   if (!sheet) {
     sheet = ss.insertSheet(HISTORY_SHEET_NAME);
-    sheet.getRange(1, 1, 1, HISTORY_HEADERS.length).setValues([HISTORY_HEADERS]);
-    sheet
-      .getRange(1, 1, 1, HISTORY_HEADERS.length)
-      .setFontFamily('Calibri')
-      .setFontWeight('bold')
-      .setBackground('#e2e8f0');
     sheet.setFrozenRows(1);
-    [110, 170, 260, 260, 140, 130, 140].forEach(function (w, i) {
-      sheet.setColumnWidth(i + 1, w);
-    });
-    sheet.getRange(1, 1, sheet.getMaxRows(), HISTORY_HEADERS.length).createFilter();
     // TIME AGO uses NOW(); recalculate every minute so it stays current.
     ss.setRecalculationInterval(SpreadsheetApp.RecalculationInterval.MINUTE);
+  }
+  const width = HISTORY_HEADERS.length;
+  const header = sheet.getRange(1, 1, 1, width);
+  if (header.getValues()[0].join('|') !== HISTORY_HEADERS.join('|')) {
+    // New tab, or the 7-column version from before SHEET STATUS existed.
+    header.setValues([HISTORY_HEADERS]).setFontFamily('Calibri').setFontWeight('bold').setBackground('#e2e8f0');
+    [110, 170, 260, 260, 140, 130, 140, 170].forEach(function (w, i) {
+      sheet.setColumnWidth(i + 1, w);
+    });
+    const oldFilter = sheet.getFilter();
+    if (oldFilter) oldFilter.remove();
+    sheet.getRange(1, 1, sheet.getMaxRows(), width).createFilter();
   }
   return sheet;
 }
@@ -1322,7 +1367,7 @@ function handleSync_(payload, auth) {
       auditSheet.getRange(auditStart, 5, auditRows.length, 1).setNumberFormat('@');
       auditSheet.getRange(auditStart, 1, auditRows.length, 7).setValues(auditRows);
       try {
-        prependHistory_(ss, auditRows);
+        rebuildHistory_(ss);
       } catch (histErr) {
         // History is a convenience view; the students are already saved, so never fail the sync over it.
         console.warn('History update failed: ' + histErr);

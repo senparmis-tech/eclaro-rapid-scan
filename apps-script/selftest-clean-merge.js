@@ -44,6 +44,10 @@ class Sheet {
           while (sh.data.length < r + i) sh.data.push(Array(14).fill(''));
           rv.forEach((v, j) => (sh.data[r - 1 + i][c - 1 + j] = v));
         });
+        return chainable({});
+      },
+      clearContent: () => {
+        for (let i = 0; i < nr; i++) for (let j = 0; j < nc; j++) if (sh.data[r - 1 + i]) sh.data[r - 1 + i][c - 1 + j] = '';
       },
       getBackgrounds: () => Array.from({ length: nr }, (_, i) => Array.from({ length: nc }, (_, j) => sh.bg[`${r + i},${c + j}`] || '#ffffff')),
       setBackgrounds: (vals) => vals.forEach((rv, i) => rv.forEach((v, j) => (sh.bg[`${r + i},${c + j}`] = v))),
@@ -164,7 +168,7 @@ const snapshot = JSON.stringify(ss.sheets.map((s) => [s.name, s.data, s.bg]));
 load(ss, 'YES').run();
 assert.strictEqual(JSON.stringify(ss.sheets.map((s) => [s.name, s.data, s.bg])), snapshot, 'second run is a no-op');
 
-// 4) _HISTORY: every sync lands at the top (row 2 = newest); school tabs stay 14 columns
+// 4) _HISTORY: latest syncs at the top, SHEET STATUS spots students deleted from their tab
 function loadSync(book) {
   const alerts = [];
   const SpreadsheetApp = {
@@ -177,14 +181,19 @@ function loadSync(book) {
   const ContentService = { createTextOutput: (t) => ({ setMimeType: () => JSON.parse(t) }), MimeType: {} };
   const consoleStub = { warn: (m) => { throw new Error('history update failed: ' + m); } };
   const fn = new Function('SpreadsheetApp', 'LockService', 'ContentService', 'console',
-    src + '\nreturn { handleSync_, refreshSyncHistory };');
+    src + '\nreturn { handleSync_, refreshSyncHistory, HISTORY_LIMIT };');
   return { api: fn(SpreadsheetApp, LockService, ContentService, consoleStub), alerts };
 }
+const HIST_HEAD = ['TIME AGO', 'SYNCED AT', 'SCHOOL TAB', 'STUDENT NAME', 'LRN', 'ENCODER', 'SYNC RESULT', 'SHEET STATUS'];
 const book = makeSpreadsheet();
-const sync = loadSync(book).api;
+const loaded = loadSync(book);
+const sync = loaded.api;
 const jwt = { method: 'JWT', encoderId: 'ENCODER-02' };
-const r1 = sync.handleSync_({ records: [{ id: 'a1', lastName: 'Ajero', firstName: 'Paul', lrn: '136000000001', schoolName: 'BHS' }] }, jwt);
-assert.deepStrictEqual(r1.syncedIds, ['a1']);
+const r1 = sync.handleSync_({ records: [
+  { id: 'a1', lastName: 'Ajero', firstName: 'Paul', lrn: '136000000001', schoolName: 'BHS' },
+  { id: 'a2', lastName: 'Cruz', firstName: 'Ana', lrn: '', schoolName: 'BHS' },
+] }, jwt);
+assert.deepStrictEqual(r1.syncedIds, ['a1', 'a2']);
 const r2 = sync.handleSync_({ records: [
   { id: 'b1', lastName: 'Bago', firstName: 'Kid', lrn: '136000000002', schoolName: 'BSHS' },
   { id: 'b2', lastName: 'Ajero', firstName: 'Paul', lrn: '136000000001', schoolName: 'BATASAN HIGH SCHOOL' },
@@ -193,24 +202,36 @@ assert.deepStrictEqual(r2.duplicateIds, ['b2']);
 const hist = book.getSheetByName('_HISTORY');
 assert.ok(hist, '_HISTORY created');
 assert.strictEqual(book.recalc, 'MINUTE', 'NOW() refreshes every minute');
-assert.deepStrictEqual(hist.data[0].slice(0, 7), ['TIME AGO', 'SYNCED AT', 'SCHOOL TAB', 'STUDENT NAME', 'LRN', 'ENCODER', 'STATUS']);
-assert.strictEqual(hist.getLastRow(), 4, 'three history rows');
-const histNames = hist.data.slice(1, 4).map((r) => r[3]);
-assert.ok(histNames.slice(0, 2).includes('BAGO, KID') && histNames[2] === 'AJERO, PAUL', 'newest batch on top');
-assert.ok(hist.data[1][1] instanceof Date, 'SYNCED AT is a real time for the formula');
-assert.ok(hist.data.slice(1, 4).some((r) => r[6] === 'DUPLICATE_LRN'));
-assert.strictEqual(hist.data[3][4], '136000000001');
-assert.ok(book.getSheetByName('BATASAN HIGH SCHOOL').data.every((r) => r.length <= 14), 'school tab stays A-N');
+assert.deepStrictEqual(hist.data[0].slice(0, 8), HIST_HEAD);
+assert.strictEqual(hist.getLastRow(), 5, 'four history rows');
+const histRows = () => hist.data.slice(1, hist.getLastRow());
+assert.ok(histRows().every((r) => r[1] instanceof Date), 'SYNCED AT is a real time for the formula');
+const times = histRows().map((r) => r[1].getTime());
+assert.deepStrictEqual(times, [...times].sort((a, b) => b - a), 'newest on top');
+const byName = (n, res) => histRows().find((r) => r[3] === n && r[6] === res);
+assert.strictEqual(byName('AJERO, PAUL', 'SYNCED')[7], 'IN SHEET');
+assert.strictEqual(byName('CRUZ, ANA', 'SYNCED')[7], 'IN SHEET', 'blank LRN matched by LAST|FIRST');
+assert.strictEqual(byName('AJERO, PAUL', 'DUPLICATE_LRN')[7], '', 'no sheet status for duplicates');
+assert.strictEqual(byName('AJERO, PAUL', 'SYNCED')[4], '136000000001');
 
-// Rebuild from the audit log gives the same rows, newest first
-const beforeRebuild = JSON.stringify(hist.data.slice(1, 4).map((r) => r.slice(2)));
+// Someone deletes two synced students from the school tab, then Refresh Sync History
+const batTab = book.getSheetByName('BATASAN HIGH SCHOOL');
+batTab.data = batTab.data.filter((r) => r[0] !== 'AJERO' && r[0] !== 'CRUZ');
 sync.refreshSyncHistory();
-assert.strictEqual(hist.getLastRow(), 4, 'rebuild does not duplicate');
-const order = (rows) => rows.map((r) => r[1].getTime());
-assert.deepStrictEqual(order(hist.data.slice(1, 4)), [...order(hist.data.slice(1, 4))].sort((a, b) => b - a));
-assert.deepStrictEqual(
-  JSON.parse(beforeRebuild).map((r) => r.join('|')).sort(),
-  hist.data.slice(1, 4).map((r) => r.slice(2).join('|')).sort()
-);
+const hrow = (n) => hist.data.indexOf(byName(n, 'SYNCED')) + 1;
+assert.strictEqual(byName('AJERO, PAUL', 'SYNCED')[7], 'DELETED FROM SHEET');
+assert.strictEqual(byName('CRUZ, ANA', 'SYNCED')[7], 'DELETED FROM SHEET');
+assert.strictEqual(byName('BAGO, KID', 'SYNCED')[7], 'IN SHEET');
+assert.strictEqual(hist.bg[`${hrow('AJERO, PAUL')},8`], '#fee2e2', 'deleted row is light red');
+assert.strictEqual(hist.bg[`${hrow('BAGO, KID')},8`], null, 'present row not red');
+assert.match(String(loaded.alerts.at(-1)), /2 synced student\(s\) are no longer/);
+assert.strictEqual(hist.getLastRow(), 5, 'rebuild does not duplicate');
+assert.ok(batTab.data.every((r) => r.length <= 14), 'school tab stays A-N');
+
+// Cap: only the latest HISTORY_LIMIT entries are listed
+const many = Array.from({ length: 130 }, (_, i) => ({ id: 'm' + i, lastName: 'Many' + i, firstName: 'X', lrn: String(136100000000 + i), schoolName: 'CULIAT HIGH SCHOOL' }));
+sync.handleSync_({ records: many }, jwt);
+assert.strictEqual(hist.getLastRow() - 1, sync.HISTORY_LIMIT, 'history capped at the latest 100');
+assert.ok(histRows().every((r) => r[3] !== 'BAGO, KID'), 'older entries drop off');
 
 console.log('CLEAN_MERGE_SELFTEST_OK');

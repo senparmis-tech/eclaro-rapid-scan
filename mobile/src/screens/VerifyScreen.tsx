@@ -130,7 +130,11 @@ export function VerifyScreen({
   const isDuplicateLrn = cleanLrnDigits.length === 12 && existingLrns.has(cleanLrnDigits);
   const typedSchool = form.schoolName.trim().toUpperCase();
   const isNewSchool = Boolean(typedSchool) && !knownSchools.includes(normalizeSchoolName(typedSchool));
+  // Paper names a different school than the tab this form will be saved to.
+  const paperSchool = current.aiDetected?.schoolName || '';
+  const schoolMismatch = Boolean(paperSchool) && paperSchool !== normalizeSchoolName(typedSchool);
   const isQuickApproveReady =
+    !schoolMismatch &&
     current.flaggedFields.length === 0 &&
     Object.keys(warnings).length === 0 &&
     !isNewSchool &&
@@ -158,6 +162,21 @@ export function VerifyScreen({
       return;
     }
     Keyboard.dismiss();
+    if (schoolMismatch) {
+      Alert.alert(
+        'Wrong School Tab?',
+        `The paper says "${paperSchool}", but you are saving to "${cleaned.schoolName}".`,
+        [
+          { text: 'Cancel', style: 'cancel' },
+          { text: `Keep ${cleaned.schoolName}`, onPress: () => onApprove(current.id, cleaned) },
+          {
+            text: `Save to ${paperSchool}`,
+            onPress: () => onApprove(current.id, { ...cleaned, schoolName: paperSchool }),
+          },
+        ]
+      );
+      return;
+    }
     onApprove(current.id, cleaned);
   };
 
@@ -170,9 +189,11 @@ export function VerifyScreen({
       {/* TOP: Responsive Captured Paper Photo */}
       <View style={[styles.photoPane, { height: photoHeight }]}>
         <View style={styles.photoHeader}>
-          <Text style={styles.photoTitle}>Captured Form ({readyItems.length} left)</Text>
+          <Text style={styles.photoTitle} numberOfLines={1}>
+            Captured Form ({readyItems.length} left)
+          </Text>
           {current.providerUsed ? (
-            <Text style={styles.providerBadge}>
+            <Text style={styles.providerBadge} numberOfLines={1}>
               {current.providerUsed}
               {current.durationMs ? ` · ${(current.durationMs / 1000).toFixed(1)}s` : ''}
             </Text>
@@ -180,13 +201,15 @@ export function VerifyScreen({
           <View
             style={[
               styles.badge,
-              current.flaggedFields.length > 0 ? styles.badgeWarn : styles.badgeOk,
+              schoolMismatch || current.flaggedFields.length > 0 ? styles.badgeWarn : styles.badgeOk,
             ]}
           >
             <Text style={styles.badgeText}>
-              {current.flaggedFields.length > 0
-                ? `⚠ Check ${current.flaggedFields.length} field(s)`
-                : '✓ High Confidence'}
+              {schoolMismatch
+                ? '⚠ School Mismatch'
+                : current.flaggedFields.length > 0
+                  ? `⚠ Check ${current.flaggedFields.length} field(s)`
+                  : '✓ High Confidence'}
             </Text>
           </View>
         </View>
@@ -213,6 +236,21 @@ export function VerifyScreen({
         contentContainerStyle={styles.formContent}
         keyboardShouldPersistTaps="handled"
       >
+        {/* School mismatch: first thing under the photo */}
+        {schoolMismatch && (
+          <View style={styles.schoolMismatchBanner}>
+            <Text style={styles.schoolMismatchText}>
+              ⚠ Paper says "{paperSchool}" — Target Tab is "{form.schoolName}"
+            </Text>
+            <TouchableOpacity
+              style={styles.schoolMismatchBtn}
+              onPress={() => updateField('schoolName', paperSchool)}
+            >
+              <Text style={styles.schoolMismatchBtnText}>Use {paperSchool}</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+
         {/* Live Duplicate LRN Warning */}
         {isDuplicateLrn && (
           <View style={styles.dupBanner}>
@@ -552,17 +590,6 @@ export function VerifyScreen({
                 ⚠ New school tab will be created — tap a known school pill if this is a typo.
               </Text>
             ) : null}
-            {current.aiDetected?.schoolName &&
-              current.aiDetected.schoolName !== form.schoolName.trim().toUpperCase() && (
-                <TouchableOpacity
-                  style={styles.mismatchChip}
-                  onPress={() => updateField('schoolName', current.aiDetected!.schoolName)}
-                >
-                  <Text style={styles.mismatchText}>
-                    📄 Paper says "{current.aiDetected.schoolName}" — Tap to use
-                  </Text>
-                </TouchableOpacity>
-              )}
           </View>
 
           <View>
@@ -741,16 +768,16 @@ const styles = StyleSheet.create({
   },
   photoHeader: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 8,
     marginBottom: 4,
   },
-  photoTitle: { color: '#ffffff', fontSize: 12, fontWeight: '700' },
+  photoTitle: { flex: 1, color: '#ffffff', fontSize: 12, fontWeight: '700' },
   badge: { paddingHorizontal: 9, paddingVertical: 3, borderRadius: 999 },
   badgeWarn: { backgroundColor: '#f59e0b' },
   badgeOk: { backgroundColor: '#16a34a' },
   badgeText: { color: '#ffffff', fontSize: 11, fontWeight: '700' },
-  providerBadge: { color: '#cbd5e1', fontSize: 11, fontWeight: '600' },
+  providerBadge: { flexShrink: 1, color: '#cbd5e1', fontSize: 11, fontWeight: '600' },
   photoTouch: { flex: 1, position: 'relative' },
   photo: { width: '100%', height: '100%', borderRadius: 8 },
   zoomHint: {
@@ -883,6 +910,23 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
   },
   mismatchText: { fontSize: 12, fontWeight: '700', color: '#92400e' },
+  schoolMismatchBanner: {
+    backgroundColor: '#fef3c7',
+    borderWidth: 2,
+    borderColor: '#f59e0b',
+    borderRadius: 12,
+    padding: 10,
+    gap: 8,
+  },
+  schoolMismatchText: { fontSize: 13, fontWeight: '800', color: '#92400e' },
+  schoolMismatchBtn: {
+    alignSelf: 'flex-start',
+    backgroundColor: '#f59e0b',
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  schoolMismatchBtnText: { color: '#ffffff', fontSize: 13, fontWeight: '800' },
   dupBanner: {
     flexDirection: 'row',
     alignItems: 'center',
