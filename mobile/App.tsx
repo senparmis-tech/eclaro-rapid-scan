@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   AppState,
+  BackHandler,
   StatusBar,
   StyleSheet,
   Text,
@@ -255,7 +256,7 @@ function MainApp() {
     const newItem: ScannedFormItem = {
       id,
       photoUri,
-      photoBase64,
+      // base64 lives only in the pending job, not in state: dozens of ~300 KB strings in state waste phone memory.
       capturedAt: new Date().toISOString(),
       status: 'QUEUED',
       extracted: createEmptyReservation(batchLock),
@@ -272,11 +273,7 @@ function MainApp() {
     const queuedIds = new Set(pendingJobsRef.current.map((j) => j.id));
     for (const item of toRetry) {
       if (!queuedIds.has(item.id)) {
-        pendingJobsRef.current.push({
-          id: item.id,
-          base64: item.photoBase64,
-          photoUri: item.photoUri,
-        });
+        pendingJobsRef.current.push({ id: item.id, photoUri: item.photoUri });
       }
     }
     drainExtractionQueue();
@@ -439,23 +436,30 @@ function MainApp() {
   const handleUpdateRecord = (id: string, data: ReservationData, syncAfterSave: boolean) => {
     const cleaned = normalizeReservation(data);
     rememberRecents(cleaned);
-    let updatedRecord: ApprovedRecord | null = null;
-    setApprovedQueue((prev) =>
-      prev.map((rec) => {
-        if (rec.id !== id) return rec;
-        updatedRecord = {
-          ...rec,
-          ...cleaned,
-          syncStatus: 'PENDING',
-          syncError: undefined,
-        };
-        return updatedRecord;
-      })
-    );
-    if (syncAfterSave && updatedRecord) {
+    // Built outside the state updater: React may run updaters later, so a value set inside one isn't ready here.
+    const original = approvedQueueRef.current.find((rec) => rec.id === id);
+    if (!original) return;
+    const updatedRecord: ApprovedRecord = {
+      ...original,
+      ...cleaned,
+      syncStatus: 'PENDING',
+      syncError: undefined,
+    };
+    setApprovedQueue((prev) => prev.map((rec) => (rec.id === id ? updatedRecord : rec)));
+    if (syncAfterSave) {
       void syncRecords([updatedRecord]);
     }
   };
+
+  // Android back: return to Scan instead of closing the app; on Scan, default behavior
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (activeTab === 'scan') return false;
+      setActiveTab('scan');
+      return true;
+    });
+    return () => sub.remove();
+  }, [activeTab]);
 
   const readyScans = useMemo(() => scanQueue.filter((i) => i.status === 'READY'), [scanQueue]);
   const pendingSyncRecords = useMemo(

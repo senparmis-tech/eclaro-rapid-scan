@@ -32,6 +32,9 @@ interface ManualScreenProps {
 const AGE_CHIPS = ['15', '16', '17', '18'];
 type InputRef = React.ComponentRef<typeof TextInput>;
 
+// Half-typed form survives switching tabs (cleared only when the app is closed).
+let savedDraft: ReservationData | null = null;
+
 export function ManualScreen({
   batchLock,
   knownSchools,
@@ -40,7 +43,14 @@ export function ManualScreen({
   existingLrns,
   onSaveRecord,
 }: ManualScreenProps) {
-  const [form, setForm] = useState<ReservationData>(() => createEmptyReservation(batchLock));
+  const [form, setForm] = useState<ReservationData>(
+    () => savedDraft ?? createEmptyReservation(batchLock)
+  );
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+
+  useEffect(() => {
+    savedDraft = form;
+  }, [form]);
 
   // Ordered input refs for seamless keyboard Next -> field jump
   const lastRef = useRef<InputRef>(null);
@@ -103,6 +113,21 @@ export function ManualScreen({
     }
   };
 
+  /** Moves to the next field once a number field is complete (only while typing forward). */
+  const handleDigits = (
+    key: 'lrn' | 'age' | 'studentContact' | 'guardianContact',
+    raw: string,
+    maxLen: number,
+    nextRef: React.RefObject<InputRef | null>,
+    isComplete: (digits: string) => boolean
+  ) => {
+    const digits = raw.replace(/\D/g, '').slice(0, maxLen);
+    const grew = digits.length > form[key].length;
+    updateField(key, digits);
+    if (grew && isComplete(digits)) focusNext(nextRef);
+  };
+  const isPhPhone = (d: string) => d.length === 11 && d.startsWith('09');
+
   const handleSave = () => {
     const cleaned = normalizeReservation(form);
     if (!cleaned.consentChecked) {
@@ -120,7 +145,14 @@ export function ManualScreen({
 
     const commit = () => {
       onSaveRecord(cleaned);
-      setForm(createEmptyReservation(batchLock));
+      // Next form is usually from the same class: keep school, section and adviser.
+      setForm({
+        ...createEmptyReservation(batchLock),
+        schoolName: cleaned.schoolName,
+        gradeSection: cleaned.gradeSection,
+        adviserName: cleaned.adviserName,
+      });
+      scrollRef.current?.scrollTo({ y: 0, animated: false });
       setTimeout(() => lastRef.current?.focus(), 120);
     };
 
@@ -139,6 +171,8 @@ export function ManualScreen({
     commit();
   };
 
+  const isDuplicateLrn = form.lrn.length === 12 && existingLrns.has(form.lrn);
+
   return (
     <KeyboardAvoidingView
       style={styles.container}
@@ -146,6 +180,7 @@ export function ManualScreen({
       keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 80}
     >
       <ScrollView
+        ref={scrollRef}
         style={styles.container}
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
@@ -153,7 +188,7 @@ export function ManualScreen({
         <View style={styles.card}>
           <Text style={styles.title}>Offline Turbo Manual Entry</Text>
           <Text style={styles.subtitle}>
-            Tap Next/Done on your keyboard to jump smoothly from field to field.
+            Tap Next to move between fields. LRN, age and phone numbers jump ahead on their own. School, section and adviser stay filled for the next student.
           </Text>
 
           <View style={styles.rowBetween}>
@@ -173,6 +208,7 @@ export function ManualScreen({
             <Text style={styles.label}>Last Name *</Text>
             <TextInput
               ref={lastRef}
+              autoFocus
               style={styles.input}
               placeholder="DELA CRUZ"
               placeholderTextColor="#94a3b8"
@@ -239,8 +275,11 @@ export function ManualScreen({
               submitBehavior="submit"
               onSubmitEditing={() => focusNext(ageRef)}
               value={form.lrn}
-              onChangeText={(v) => updateField('lrn', v.replace(/\D/g, '').slice(0, 12))}
+              onChangeText={(v) => handleDigits('lrn', v, 12, ageRef, (d) => d.length === 12)}
             />
+            {isDuplicateLrn && (
+              <Text style={styles.dupText}>This LRN is already saved on this phone.</Text>
+            )}
           </View>
 
           <View>
@@ -269,7 +308,7 @@ export function ManualScreen({
                 submitBehavior="submit"
                 onSubmitEditing={() => focusNext(fbRef)}
                 value={form.age}
-                onChangeText={(v) => updateField('age', v.replace(/\D/g, '').slice(0, 2))}
+                onChangeText={(v) => handleDigits('age', v, 2, fbRef, (d) => d.length === 2)}
               />
             </View>
           </View>
@@ -375,7 +414,7 @@ export function ManualScreen({
               placeholder="09171234567"
               placeholderTextColor="#94a3b8"
               value={form.studentContact}
-              onChangeText={(v) => updateField('studentContact', v.replace(/\D/g, ''))}
+              onChangeText={(v) => handleDigits('studentContact', v, 12, guardianRef, isPhPhone)}
             />
           </View>
         </View>
@@ -425,7 +464,7 @@ export function ManualScreen({
               placeholder="09189876543"
               placeholderTextColor="#94a3b8"
               value={form.guardianContact}
-              onChangeText={(v) => updateField('guardianContact', v.replace(/\D/g, ''))}
+              onChangeText={(v) => handleDigits('guardianContact', v, 12, schoolRef, isPhPhone)}
             />
           </View>
         </View>
@@ -566,27 +605,27 @@ export function ManualScreen({
               onChangeText={(v) => handleWrappedTextChange('adviserName', v)}
             />
           </View>
-
-          <View style={styles.buttonRow}>
-            <TouchableOpacity
-              style={styles.clearBtn}
-              onPress={() => setForm(createEmptyReservation(batchLock))}
-            >
-              <Text style={styles.clearBtnText}>Clear</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={styles.saveBtn} onPress={handleSave}>
-              <Text style={styles.saveBtnText}>Save & Next Student →</Text>
-            </TouchableOpacity>
-          </View>
         </View>
       </ScrollView>
+
+      <View style={styles.buttonRow}>
+        <TouchableOpacity
+          style={styles.clearBtn}
+          onPress={() => setForm(createEmptyReservation(batchLock))}
+        >
+          <Text style={styles.clearBtnText}>Clear</Text>
+        </TouchableOpacity>
+        <TouchableOpacity style={styles.saveBtn} onPress={handleSave}>
+          <Text style={styles.saveBtnText}>Save & Next Student →</Text>
+        </TouchableOpacity>
+      </View>
     </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#f1f5f9' },
-  content: { padding: 12, gap: 12, paddingBottom: 130 },
+  content: { padding: 12, gap: 12, paddingBottom: 24 },
   card: {
     backgroundColor: '#ffffff',
     borderRadius: 14,
@@ -667,7 +706,15 @@ const styles = StyleSheet.create({
   pillActive: { backgroundColor: '#1d4ed8', borderColor: '#1d4ed8' },
   pillText: { fontSize: 12, fontWeight: '600', color: '#334155' },
   pillTextActive: { color: '#ffffff' },
-  buttonRow: { flexDirection: 'row', gap: 10, marginTop: 4 },
+  buttonRow: {
+    flexDirection: 'row',
+    gap: 10,
+    padding: 10,
+    backgroundColor: '#ffffff',
+    borderTopWidth: 1,
+    borderColor: '#e2e8f0',
+  },
+  dupText: { fontSize: 12, fontWeight: '700', color: '#dc2626', marginTop: 4 },
   clearBtn: {
     paddingHorizontal: 18,
     paddingVertical: 14,
