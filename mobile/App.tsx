@@ -32,6 +32,7 @@ import {
   createEmptyReservation,
   DEFAULT_BATCH_LOCK,
   DEFAULT_SETTINGS,
+  IS_TEST_BUILD,
   normalizeReservation,
   ReservationData,
   ScannedFormItem,
@@ -501,7 +502,10 @@ function MainApp() {
       {/* App Header */}
       <View style={styles.header}>
         <View style={styles.headerTextBox}>
-          <Text style={styles.headerTitle}>Eclaro Rapid Scan</Text>
+          <View style={styles.headerTitleRow}>
+            <Text style={styles.headerTitle}>Eclaro Rapid Scan</Text>
+            {IS_TEST_BUILD && <Text style={styles.testBadge}>TEST</Text>}
+          </View>
           <Text style={styles.headerSub} numberOfLines={1}>
             {headerSubtitle}
           </Text>
@@ -692,6 +696,17 @@ const styles = StyleSheet.create({
   },
   headerTextBox: { flex: 1 },
   headerTitle: { color: '#ffffff', fontSize: 16, fontWeight: '800' },
+  headerTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  testBadge: {
+    backgroundColor: '#f97316',
+    color: '#ffffff',
+    fontSize: 10,
+    fontWeight: '900',
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: 4,
+    overflow: 'hidden',
+  },
   headerSub: { color: '#dbeafe', fontSize: 11, marginTop: 1 },
   headerPill: {
     backgroundColor: '#ffffff',

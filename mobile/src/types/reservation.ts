@@ -1,3 +1,8 @@
+import * as Application from 'expo-application';
+
+/** True in the side-by-side "Eclaro Scan TEST" build (com.eclaroacademy.rapidscan.test). */
+export const IS_TEST_BUILD = (Application.applicationId ?? '').endsWith('.test');
+
 export type SexValue = 'M' | 'F' | '';
 
 export interface ReservationData {
@@ -99,7 +104,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   jwtExpiresAt: '',
   jwtRole: '',
   encoderName: 'ENCODER-01',
-  autoSyncOnApprove: true,
+  // Test build starts with auto-sync off so test scans don't reach the live Master Sheet.
+  autoSyncOnApprove: !IS_TEST_BUILD,
   knownSchools: DEFAULT_SCHOOLS,
   recentAdvisers: [],
   recentSections: [],
