@@ -16,7 +16,15 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { loginEncoder, pingBackend } from '../services/api';
-import { AppSettings } from '../types/reservation';
+import { AppSettings, VisionProviderConfig, VisionProviderId } from '../types/reservation';
+import {
+  buildPool,
+  KeyTestResult,
+  PROVIDER_ORDER,
+  PROVIDERS,
+  splitKeys,
+  testAllKeys,
+} from '../services/visionPool';
 
 interface SettingsScreenProps {
   settings: AppSettings;
@@ -29,8 +37,6 @@ export function SettingsScreen({ settings, onUpdateSettings }: SettingsScreenPro
   const [testing, setTesting] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string>('');
   const [showLegacySecret, setShowLegacySecret] = useState(false);
-  const [showGeminiKey, setShowGeminiKey] = useState(false);
-  const [showApiGuide, setShowApiGuide] = useState(!settings.geminiApiKey);
   const [sharingApk, setSharingApk] = useState(false);
 
   const handleShareApk = async () => {
@@ -56,17 +62,7 @@ export function SettingsScreen({ settings, onUpdateSettings }: SettingsScreenPro
     }
   };
 
-  const openAiStudio = () => {
-    Linking.openURL('https://aistudio.google.com/apikey').catch(() => {
-      Alert.alert(
-        'Open Browser',
-        'Please open https://aistudio.google.com/apikey in Chrome to create your free Gemini API key.'
-      );
-    });
-  };
-
   const isJwtSignedIn = Boolean(settings.jwtToken);
-  const hasDeviceGeminiKey = Boolean((settings.geminiApiKey || '').trim());
   const isJwtExpired =
     Boolean(settings.jwtExpiresAt) && new Date(settings.jwtExpiresAt).getTime() < Date.now();
 
@@ -326,79 +322,7 @@ export function SettingsScreen({ settings, onUpdateSettings }: SettingsScreenPro
           ) : null}
         </View>
 
-        {/* Per-Device Personal Gemini API Key Card (BYOK) */}
-        <View style={styles.card}>
-          <View style={styles.rowBetween}>
-            <Text style={styles.title}>Your Personal Gemini API Key</Text>
-            <View
-              style={[
-                styles.authPill,
-                hasDeviceGeminiKey ? styles.authPillOk : styles.authPillOff,
-              ]}
-            >
-              <Text style={styles.authPillText}>
-                {hasDeviceGeminiKey ? '✓ Device Key Set' : '⚠ Key Needed'}
-              </Text>
-            </View>
-          </View>
-
-          <Text style={styles.subtitle}>
-            Each phone uses its own Gemini API key (free at aistudio.google.com/apikey) so nobody
-            uses up another encoder's quota. Saved locally on this phone only.
-          </Text>
-
-          <View>
-            <View style={styles.rowBetween}>
-              <Text style={styles.label}>Gemini API Key (AIza...)</Text>
-              <TouchableOpacity onPress={() => setShowGeminiKey((v) => !v)}>
-                <Text style={styles.toggleLink}>{showGeminiKey ? 'Hide' : 'Show'}</Text>
-              </TouchableOpacity>
-            </View>
-            <TextInput
-              style={styles.input}
-              placeholder="Paste your AIza... key here"
-              placeholderTextColor="#94a3b8"
-              autoCapitalize="none"
-              autoCorrect={false}
-              secureTextEntry={!showGeminiKey}
-              value={settings.geminiApiKey}
-              onChangeText={(geminiApiKey) => onUpdateSettings({ ...settings, geminiApiKey })}
-            />
-          </View>
-
-          <TouchableOpacity onPress={() => setShowApiGuide((v) => !v)}>
-            <Text style={styles.guideToggleLink}>
-              {showApiGuide
-                ? '▾ Hide Step-by-Step API Key Guide'
-                : '▸ Need a key? Tap for 1-Minute Setup Guide'}
-            </Text>
-          </TouchableOpacity>
-
-          {showApiGuide && (
-            <View style={styles.guideBox}>
-              <Text style={styles.guideTitle}>How to Get Your Free Gemini API Key (1 Min)</Text>
-              <Text style={styles.guideStep}>
-                1. Tap the button below to open <Text style={styles.bold}>Google AI Studio</Text> and
-                sign in with your Gmail.
-              </Text>
-              <Text style={styles.guideStep}>
-                2. Tap <Text style={styles.bold}>"Create API key"</Text> (accept terms if asked).
-              </Text>
-              <Text style={styles.guideStep}>
-                3. Tap <Text style={styles.bold}>Copy</Text> on the key (starts with{' '}
-                <Text style={styles.mono}>AIza...</Text>).
-              </Text>
-              <Text style={styles.guideStep}>
-                4. Come back here, paste it into the box above, and tap{' '}
-                <Text style={styles.bold}>Test Connection</Text>.
-              </Text>
-
-              <TouchableOpacity style={styles.openStudioBtn} onPress={openAiStudio}>
-                <Text style={styles.openStudioBtnText}>Open Google AI Studio (Get Key) ↗</Text>
-              </TouchableOpacity>
-            </View>
-          )}
-        </View>
+        <VisionKeyPoolCard settings={settings} onUpdateSettings={onUpdateSettings} />
 
         {/* Share Installed APK via Bluetooth / Quick Share / Nearby */}
         <View style={styles.card}>
@@ -445,7 +369,178 @@ export function SettingsScreen({ settings, onUpdateSettings }: SettingsScreenPro
   );
 }
 
+function VisionKeyPoolCard({ settings, onUpdateSettings }: SettingsScreenProps) {
+  const [expanded, setExpanded] = useState<VisionProviderId | null>(null);
+  const [testing, setTesting] = useState(false);
+  const [results, setResults] = useState<KeyTestResult[] | null>(null);
+  const activeKeys = buildPool(settings).length;
+
+  const cfgOf = (id: VisionProviderId): VisionProviderConfig => ({
+    enabled: true,
+    keys: '',
+    model: '',
+    baseUrl: '',
+    ...settings.visionProviders?.[id],
+  });
+  const updateCfg = (id: VisionProviderId, patch: Partial<VisionProviderConfig>) =>
+    onUpdateSettings({
+      ...settings,
+      visionProviders: { ...settings.visionProviders, [id]: { ...cfgOf(id), ...patch } },
+    });
+  // Gemini keys stay in geminiApiKey so the key saved by older versions is kept.
+  const keysOf = (id: VisionProviderId) =>
+    id === 'gemini' ? settings.geminiApiKey : cfgOf(id).keys;
+  const setKeys = (id: VisionProviderId, keys: string) =>
+    id === 'gemini'
+      ? onUpdateSettings({ ...settings, geminiApiKey: keys })
+      : updateCfg(id, { keys });
+
+  const openLink = (url: string) =>
+    Linking.openURL(url).catch(() => Alert.alert('Open Browser', `Please open ${url} in Chrome.`));
+
+  const handleTestKeys = async () => {
+    setTesting(true);
+    setResults(null);
+    try {
+      setResults(await testAllKeys(settings));
+    } finally {
+      setTesting(false);
+    }
+  };
+
+  return (
+    <View style={styles.card}>
+      <Text style={styles.title}>AI Vision Key Pool (Combine Free Keys for Max Speed)</Text>
+      <View
+        style={[styles.authPill, styles.poolPill, activeKeys ? styles.authPillOk : styles.authPillOff]}
+      >
+        <Text style={styles.authPillText}>
+          {activeKeys
+            ? `${activeKeys} active key${activeKeys > 1 ? 's' : ''} · up to ${Math.min(Math.max(2, activeKeys), 5)}x parallel scans`
+            : '⚠ Add at least one free key'}
+        </Text>
+      </View>
+      <Text style={styles.subtitle}>
+        Forms go straight from this phone to the AI, spread across all your keys. If one key is
+        busy or broken, the next one takes over. Keys are saved on this phone only.
+      </Text>
+
+      {PROVIDER_ORDER.map((id) => {
+        const info = PROVIDERS[id];
+        const cfg = cfgOf(id);
+        const count = splitKeys(keysOf(id)).length;
+        const open = expanded === id;
+        return (
+          <View key={id} style={styles.providerCard}>
+            <View style={styles.rowBetween}>
+              <TouchableOpacity style={styles.flex1} onPress={() => setExpanded(open ? null : id)}>
+                <Text style={styles.toggleTitle}>
+                  {open ? '▾' : '▸'} {info.label}
+                </Text>
+                <Text style={styles.subtitle}>
+                  {count ? `${count} key${count > 1 ? 's' : ''}${cfg.enabled ? '' : ' · turned off'}` : 'No key yet'}
+                </Text>
+              </TouchableOpacity>
+              <Switch value={cfg.enabled} onValueChange={(enabled) => updateCfg(id, { enabled })} />
+            </View>
+
+            {open && (
+              <View style={styles.providerBody}>
+                <Text style={styles.subtitle}>{info.hint}</Text>
+                <TouchableOpacity onPress={() => openLink(info.keyUrl)}>
+                  <Text style={styles.guideToggleLink}>Get Free Key ↗</Text>
+                </TouchableOpacity>
+
+                {id === 'custom' && (
+                  <View>
+                    <Text style={styles.label}>Base URL</Text>
+                    <TextInput
+                      style={styles.input}
+                      placeholder="https://api.example.com/v1"
+                      placeholderTextColor="#94a3b8"
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      value={cfg.baseUrl}
+                      onChangeText={(baseUrl) => updateCfg(id, { baseUrl })}
+                    />
+                  </View>
+                )}
+
+                <View>
+                  <Text style={styles.label}>API key(s), one per line</Text>
+                  <TextInput
+                    style={[styles.input, styles.multiInput]}
+                    multiline
+                    scrollEnabled={false}
+                    placeholder="Paste key here (add more on new lines)"
+                    placeholderTextColor="#94a3b8"
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    value={keysOf(id)}
+                    onChangeText={(keys) => setKeys(id, keys)}
+                  />
+                </View>
+
+                <View>
+                  <Text style={styles.label}>
+                    {id === 'custom' ? 'Vision model ID (required)' : 'Model (optional, blank = default)'}
+                  </Text>
+                  <TextInput
+                    style={styles.input}
+                    placeholder={
+                      info.models[0] ||
+                      (id === 'openrouter' ? 'auto: a free vision model' : 'vendor/vision-model-id')
+                    }
+                    placeholderTextColor="#94a3b8"
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    value={cfg.model}
+                    onChangeText={(model) => updateCfg(id, { model })}
+                  />
+                </View>
+              </View>
+            )}
+          </View>
+        );
+      })}
+
+      <TouchableOpacity
+        style={[styles.primaryBtn, (testing || !activeKeys) && styles.disabledBtn]}
+        disabled={testing || !activeKeys}
+        onPress={handleTestKeys}
+      >
+        {testing ? (
+          <ActivityIndicator color="#ffffff" />
+        ) : (
+          <Text style={styles.primaryBtnText}>Test All Keys</Text>
+        )}
+      </TouchableOpacity>
+
+      {results && (
+        <View style={styles.statusBox}>
+          {results.map((r, i) => (
+            <Text key={i} style={styles.statusText}>
+              {r.ok ? '✅' : '❌'} {r.label} {r.keyHint} — {r.ok ? `Ready (${r.ms} ms)` : r.error}
+            </Text>
+          ))}
+        </View>
+      )}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  poolPill: { alignSelf: 'flex-start' },
+  providerCard: {
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    borderRadius: 12,
+    padding: 10,
+    gap: 8,
+    backgroundColor: '#f8fafc',
+  },
+  providerBody: { gap: 8 },
+  multiInput: { minHeight: 60, textAlignVertical: 'top' },
   container: { flex: 1, backgroundColor: '#f1f5f9' },
   content: { padding: 12, gap: 12, paddingBottom: 110 },
   card: {
@@ -531,26 +626,6 @@ const styles = StyleSheet.create({
   },
   helpBtnText: { fontSize: 12, fontWeight: '700', color: '#334155' },
   guideToggleLink: { fontSize: 12, fontWeight: '700', color: '#1d4ed8', marginTop: 2 },
-  guideBox: {
-    backgroundColor: '#f8fafc',
-    borderWidth: 1,
-    borderColor: '#cbd5e1',
-    borderRadius: 12,
-    padding: 12,
-    gap: 6,
-  },
-  guideTitle: { fontSize: 13, fontWeight: '800', color: '#0f172a', marginBottom: 2 },
-  guideStep: { fontSize: 12, color: '#334155', lineHeight: 18 },
-  bold: { fontWeight: '700', color: '#0f172a' },
-  mono: { fontFamily: 'monospace', fontWeight: '700', color: '#1d4ed8' },
-  openStudioBtn: {
-    marginTop: 6,
-    backgroundColor: '#0f766e',
-    paddingVertical: 11,
-    borderRadius: 10,
-    alignItems: 'center',
-  },
-  openStudioBtnText: { color: '#ffffff', fontWeight: '800', fontSize: 13 },
   shareApkBtn: {
     backgroundColor: '#1d4ed8',
     paddingVertical: 13,

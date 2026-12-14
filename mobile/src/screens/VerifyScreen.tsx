@@ -163,6 +163,12 @@ export function VerifyScreen({
       <View style={[styles.photoPane, { height: photoHeight }]}>
         <View style={styles.photoHeader}>
           <Text style={styles.photoTitle}>Captured Form ({readyItems.length} left)</Text>
+          {current.providerUsed ? (
+            <Text style={styles.providerBadge}>
+              {current.providerUsed}
+              {current.durationMs ? ` · ${(current.durationMs / 1000).toFixed(1)}s` : ''}
+            </Text>
+          ) : null}
           <View
             style={[
               styles.badge,
@@ -727,6 +733,7 @@ const styles = StyleSheet.create({
   badgeWarn: { backgroundColor: '#f59e0b' },
   badgeOk: { backgroundColor: '#16a34a' },
   badgeText: { color: '#ffffff', fontSize: 11, fontWeight: '700' },
+  providerBadge: { color: '#cbd5e1', fontSize: 11, fontWeight: '600' },
   photoTouch: { flex: 1, position: 'relative' },
   photo: { width: '100%', height: '100%', borderRadius: 8 },
   zoomHint: {

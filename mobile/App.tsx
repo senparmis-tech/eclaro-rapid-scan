@@ -14,6 +14,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { File } from 'expo-file-system';
 import { extractFormWithAI, syncRecordsBatch } from './src/services/api';
+import { buildPool, extractWithPool, poolConcurrency } from './src/services/visionPool';
 import {
   loadApprovedQueue,
   loadBatchLock,
@@ -42,7 +43,6 @@ import { QueueScreen } from './src/screens/QueueScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
 
 type TabKey = 'scan' | 'verify' | 'manual' | 'queue' | 'settings';
-const MAX_CONCURRENT_EXTRACTIONS = 2;
 
 function MainApp() {
   const [activeTab, setActiveTab] = useState<TabKey>('scan');
@@ -120,15 +120,16 @@ function MainApp() {
   const runExtraction = async (itemId: string, base64Data: string) => {
     const currentSettings = settingsRef.current;
     const currentLock = batchLockRef.current;
+    const useDirectPool = buildPool(currentSettings).length > 0;
 
-    if (!currentSettings.webAppUrl.trim()) {
+    if (!useDirectPool && !currentSettings.webAppUrl.trim()) {
       setScanQueue((prev) =>
         prev.map((i) =>
           i.id === itemId
             ? {
                 ...i,
                 status: 'FAILED',
-                errorMessage: 'Configure Web App URL in Settings to run AI extraction.',
+                errorMessage: 'Add an AI key in Settings (or a Web App URL) to run AI extraction.',
               }
             : i
         )
@@ -141,12 +142,23 @@ function MainApp() {
     );
 
     try {
-      const res = await extractFormWithAI(currentSettings, base64Data);
-      if (!res.ok || !res.extracted) {
-        throw new Error(res.error || 'AI extraction failed.');
+      const started = Date.now();
+      let ex;
+      let providerUsed: string;
+      if (useDirectPool) {
+        const pooled = await extractWithPool(currentSettings, base64Data);
+        ex = pooled.extracted;
+        providerUsed = pooled.providerUsed;
+      } else {
+        // No key on the phone: fall back to the slower Apps Script hop.
+        const res = await extractFormWithAI(currentSettings, base64Data);
+        if (!res.ok || !res.extracted) {
+          throw new Error(res.error || 'AI extraction failed.');
+        }
+        ex = res.extracted;
+        providerUsed = 'Apps Script';
       }
-
-      const ex = res.extracted;
+      const durationMs = Date.now() - started;
       const aiSchool = (ex.schoolName || '').trim().toUpperCase();
       const aiSection = (ex.gradeSection || '').trim().toUpperCase();
       const aiAdviser = (ex.adviserName || '').trim().toUpperCase();
@@ -199,6 +211,8 @@ function MainApp() {
                 },
                 flaggedFields: Array.isArray(ex.flaggedFields) ? ex.flaggedFields : [],
                 flagReasons: Array.isArray(ex.flagReasons) ? ex.flagReasons : [],
+                providerUsed,
+                durationMs,
               }
             : i
         )
@@ -220,7 +234,7 @@ function MainApp() {
 
   const drainExtractionQueue = () => {
     while (
-      activeExtractionsRef.current < MAX_CONCURRENT_EXTRACTIONS &&
+      activeExtractionsRef.current < poolConcurrency(settingsRef.current) &&
       pendingJobsRef.current.length > 0
     ) {
       const job = pendingJobsRef.current.shift();

@@ -1,4 +1,5 @@
 import { AppSettings, ApprovedRecord, ReservationData } from '../types/reservation';
+import { splitKeys } from './visionPool';
 
 export interface LoginResult {
   ok: boolean;
@@ -94,7 +95,7 @@ export async function pingBackend(settings: AppSettings): Promise<PingResult> {
   return postAuthenticated<PingResult>(settings, {
     action: 'ping',
     encoderName: settings.encoderName,
-    geminiApiKey: (settings.geminiApiKey || '').trim() || undefined,
+    geminiApiKey: splitKeys(settings.geminiApiKey)[0], // the pool may hold several keys; Apps Script takes one
   });
 }
 
@@ -107,7 +108,7 @@ export async function extractFormWithAI(
     action: 'extract',
     imageBase64,
     mimeType,
-    geminiApiKey: (settings.geminiApiKey || '').trim() || undefined,
+    geminiApiKey: splitKeys(settings.geminiApiKey)[0], // the pool may hold several keys; Apps Script takes one
   });
 }
 

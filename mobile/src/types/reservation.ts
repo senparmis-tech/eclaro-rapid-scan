@@ -44,6 +44,21 @@ export interface ScannedFormItem {
   };
   flaggedFields: string[];
   flagReasons: string[];
+  /** e.g. "Groq" or "Gemini"; shown as a badge on Verify. */
+  providerUsed?: string;
+  durationMs?: number;
+}
+
+export type VisionProviderId = 'gemini' | 'groq' | 'mistral' | 'openrouter' | 'nvidia' | 'custom';
+
+export interface VisionProviderConfig {
+  enabled: boolean;
+  /** Several keys separated by newlines or commas. Gemini keys live in AppSettings.geminiApiKey instead. */
+  keys: string;
+  /** Blank = provider default. */
+  model: string;
+  /** Only used by the custom provider. */
+  baseUrl: string;
 }
 
 export interface BatchLockState {
@@ -67,6 +82,7 @@ export interface AppSettings {
   knownSchools: string[];
   recentAdvisers: string[];
   recentSections: string[];
+  visionProviders: Partial<Record<VisionProviderId, VisionProviderConfig>>;
 }
 
 export const DEFAULT_SCHOOLS = [
@@ -87,6 +103,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   knownSchools: DEFAULT_SCHOOLS,
   recentAdvisers: [],
   recentSections: [],
+  visionProviders: {},
 };
 
 export const DEFAULT_BATCH_LOCK: BatchLockState = {
