@@ -13,7 +13,7 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { File } from 'expo-file-system';
-import { extractFormWithAI, syncRecordsBatch } from './src/services/api';
+import { extractFormWithAI, pingBackend, syncRecordsBatch } from './src/services/api';
 import { buildPool, extractWithPool, poolConcurrency } from './src/services/visionPool';
 import {
   loadApprovedQueue,
@@ -31,6 +31,7 @@ import {
   IS_TEST_BUILD,
   normalizeReservation,
   normalizeSchoolName,
+  schoolsFromSheetTabs,
   ReservationData,
   ScannedFormItem,
 } from './src/types/reservation';
@@ -477,6 +478,32 @@ function MainApp() {
     ? `Target Tab: ${selectedSchool}`
     : 'Choose a school to start scanning';
 
+  /** Replaces the school list with the sheet's live tabs. Returns a short message for the picker. */
+  const refreshSchools = async (): Promise<string> => {
+    const current = settingsRef.current;
+    if (!current.webAppUrl || !(current.jwtToken || current.apiSecret)) {
+      return 'Sign in on the Settings tab first.';
+    }
+    try {
+      const res = await pingBackend(current);
+      const live = res.ok ? schoolsFromSheetTabs(res.sheets) : [];
+      if (!res.ok) return res.error || 'Could not reach the Google Sheet.';
+      if (live.length === 0) return 'The Google Sheet has no school tabs yet; kept the current list.';
+      setSettings((prev) => ({ ...prev, knownSchools: live }));
+      // The picked school was deleted from the sheet: make the encoder choose again.
+      setSelectedSchool((cur) => (cur && !live.includes(cur) ? '' : cur));
+      return `Updated: ${live.length} school tab(s) from the Google Sheet.`;
+    } catch (err) {
+      return err instanceof Error ? err.message : 'Could not reach the Google Sheet.';
+    }
+  };
+
+  // Once per app start, quietly match the school list to the live sheet (offline: keep the saved list).
+  useEffect(() => {
+    if (hydrated) void refreshSchools();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hydrated]);
+
   const handleSelectSchool = (school: string) => {
     setSelectedSchool(school);
     setPickingSchool(false);
@@ -530,6 +557,7 @@ function MainApp() {
             selectedSchool={selectedSchool}
             pickingSchool={pickingSchool}
             onSetPickingSchool={setPickingSchool}
+            onRefreshSchools={refreshSchools}
             knownSchools={settings.knownSchools}
             scanQueue={scanQueue}
             onSelectSchool={handleSelectSchool}

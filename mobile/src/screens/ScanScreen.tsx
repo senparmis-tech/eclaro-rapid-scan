@@ -29,6 +29,7 @@ interface ScanScreenProps {
   selectedSchool: string;
   pickingSchool: boolean;
   onSetPickingSchool: (v: boolean) => void;
+  onRefreshSchools: () => Promise<string>;
   knownSchools: string[];
   scanQueue: ScannedFormItem[];
   onSelectSchool: (school: string) => void;
@@ -42,6 +43,7 @@ export function ScanScreen({
   selectedSchool,
   pickingSchool: picking,
   onSetPickingSchool: setPicking,
+  onRefreshSchools,
   knownSchools,
   scanQueue,
   onSelectSchool,
@@ -61,7 +63,18 @@ export function ScanScreen({
   const [now, setNow] = useState(Date.now());
   const [customSchool, setCustomSchool] = useState('');
   const cameraRef = useRef<CameraView | null>(null);
-  const schoolChoices = Array.from(new Set([...knownSchools, ...DEFAULT_SCHOOLS]));
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshMsg, setRefreshMsg] = useState('');
+  // knownSchools starts as the 3 defaults and is replaced by the sheet's live tabs once connected.
+  const schoolChoices = knownSchools.length ? knownSchools : DEFAULT_SCHOOLS;
+
+  const handleRefreshSchools = async () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    setRefreshMsg('');
+    setRefreshMsg(await onRefreshSchools());
+    setRefreshing(false);
+  };
 
   const readyCount = scanQueue.filter((i) => i.status === 'READY').length;
   const extractingCount = scanQueue.filter(
@@ -265,8 +278,22 @@ export function ScanScreen({
           contentContainerStyle={styles.pickerContent}
           keyboardShouldPersistTaps="handled"
         >
-          <Text style={styles.pickerTitle}>Scanning Reservation Forms for Which School?</Text>
+          <View style={styles.pickerTop}>
+            <Text style={[styles.pickerTitle, styles.flex1]}>Scanning Reservation Forms for Which School?</Text>
+            <TouchableOpacity
+              style={[styles.refreshBtn, refreshing && styles.disabledBtn]}
+              disabled={refreshing}
+              onPress={handleRefreshSchools}
+            >
+              {refreshing ? (
+                <ActivityIndicator size="small" color="#1d4ed8" />
+              ) : (
+                <Text style={styles.refreshBtnText}>↻ Refresh</Text>
+              )}
+            </TouchableOpacity>
+          </View>
           <Text style={styles.pickerSub}>Every scanned form will land in this exact Google Sheet tab.</Text>
+          {refreshMsg ? <Text style={styles.refreshMsg}>{refreshMsg}</Text> : null}
 
           {schoolChoices.map((school) => {
             const active = school === selectedSchool;
@@ -562,6 +589,19 @@ const styles = StyleSheet.create({
   pickerContent: { padding: 16, gap: 10, paddingBottom: 110 },
   pickerTitle: { fontSize: 20, fontWeight: '800', color: '#0f172a', marginTop: 4 },
   pickerSub: { fontSize: 13, color: '#475569', marginBottom: 6 },
+  pickerTop: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
+  refreshBtn: {
+    borderWidth: 1,
+    borderColor: '#1d4ed8',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    minWidth: 84,
+    alignItems: 'center',
+    marginTop: 4,
+  },
+  refreshBtnText: { color: '#1d4ed8', fontSize: 12, fontWeight: '800' },
+  refreshMsg: { fontSize: 12, color: '#0f766e', fontWeight: '700' },
   schoolBtn: {
     flexDirection: 'row',
     alignItems: 'center',

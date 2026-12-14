@@ -16,6 +16,15 @@ function loadTs(rel) {
 const P = loadTs('src/services/visionPool.ts');
 const R = loadTs('src/types/reservation.ts');
 
+// ---- School picker follows the live sheet tabs ----
+assert.deepStrictEqual(
+  R.schoolsFromSheetTabs(['_DASHBOARD', 'BATASAN HIGH SCHOOL', 'BSHS 10', 'GR. 10', 'BAGONG SILANGAN HIGH SCHOOL', '_HISTORY', 'Commonwealth High School']),
+  ['BATASAN HIGH SCHOOL', 'BAGONG SILANGAN HIGH SCHOOL', 'COMMONWEALTH HIGH SCHOOL'],
+  'internal/grade tabs dropped, alias folded, no duplicates'
+);
+assert.deepStrictEqual(R.schoolsFromSheetTabs(undefined), []);
+assert.deepStrictEqual(R.schoolsFromSheetTabs(['_ENCODERS']), [], 'no school tabs -> empty, so the app keeps its list');
+
 // ---- Queue tab "x mins ago" ----
 {
   const now = Date.parse('2026-12-14T10:00:00Z');

@@ -150,6 +150,18 @@ export function timeAgo(iso: string | undefined, now = Date.now()): string {
   return `${days} day${days === 1 ? '' : 's'} ago`;
 }
 
+/**
+ * School list = the sheet's real tabs right now (deleted tabs drop out).
+ * Skips internal "_" tabs and grade-only tabs; alias tabs like "BSHS 10" fold into their school.
+ */
+export function schoolsFromSheetTabs(tabs: string[] | undefined): string[] {
+  const out = (tabs || [])
+    .filter((t) => !String(t).trim().startsWith('_'))
+    .map((t) => normalizeSchoolName(String(t)))
+    .filter(Boolean);
+  return Array.from(new Set(out));
+}
+
 export function isValidEmail(email: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 }

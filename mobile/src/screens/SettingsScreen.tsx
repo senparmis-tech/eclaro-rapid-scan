@@ -16,7 +16,12 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { loginEncoder, pingBackend } from '../services/api';
-import { AppSettings, VisionProviderConfig, VisionProviderId } from '../types/reservation';
+import {
+  AppSettings,
+  schoolsFromSheetTabs,
+  VisionProviderConfig,
+  VisionProviderId,
+} from '../types/reservation';
 import {
   buildPool,
   KeyTestResult,
@@ -98,10 +103,8 @@ export function SettingsScreen({ settings, onUpdateSettings }: SettingsScreenPro
       // Immediately load school tabs using the fresh JWT
       const ping = await pingBackend(updated);
       if (ping.ok) {
-        const mergedSchools = Array.from(
-          new Set([...updated.knownSchools, ...(ping.sheets || [])])
-        );
-        onUpdateSettings({ ...updated, knownSchools: mergedSchools });
+        const live = schoolsFromSheetTabs(ping.sheets);
+        onUpdateSettings({ ...updated, knownSchools: live.length ? live : updated.knownSchools });
         const aiStatus = ping.hasGeminiKey ? 'Gemini AI: Ready' : 'Gemini AI: Key NOT set';
         setStatusMsg(
           `Signed in via HS256 JWT as ${updated.encoderName} • Connected to "${ping.spreadsheetName}" (${ping.sheets?.length || 0} school tabs) • ${aiStatus}`
@@ -136,10 +139,8 @@ export function SettingsScreen({ settings, onUpdateSettings }: SettingsScreenPro
         return;
       }
 
-      const mergedSchools = Array.from(
-        new Set([...settings.knownSchools, ...(res.sheets || [])])
-      );
-      onUpdateSettings({ ...settings, knownSchools: mergedSchools });
+      const live = schoolsFromSheetTabs(res.sheets);
+      onUpdateSettings({ ...settings, knownSchools: live.length ? live : settings.knownSchools });
 
       const aiStatus = res.usingDeviceKey
         ? 'Gemini AI: Ready (Your Device Key)'
